@@ -1,0 +1,30 @@
+name: Armar el .exe
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Armar Liviano.exe
+        run: |
+          pip install pyinstaller==6.16.0
+          pyinstaller --onefile --noconsole --name Liviano --add-data "liviano/web;liviano/web" Liviano.pyw
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Liviano
+          path: dist/Liviano.exe
+          if-no-files-found: error

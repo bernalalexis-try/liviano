@@ -6,13 +6,15 @@ Recuperá espacio en el disco sin borrar juegos.
 
 ## Empezar
 
-**[Descargar Liviano](https://github.com/bernalalexis-try/liviano/archive/refs/heads/main.zip)** para Windows 10 y 11
+**[Descargar Liviano.exe](https://github.com/bernalalexis-try/liviano/releases/latest/download/Liviano.exe)** para Windows 10 y 11
 
-Descomprimí el ZIP y abrí `Abrir Liviano.bat`. Vas a ver tus juegos de Steam y cuánto espacio podés recuperar con cada uno.
+Abrilo con doble clic, no hace falta instalar nada. Vas a ver tus juegos de Steam y cuánto espacio podés recuperar con cada uno.
 
 Elegí un juego y tocá **Comprimir**, o usá **Comprimir recomendados** para hacer de una vez todos los que convienen.
 
-Necesitás tener instalado [Python 3.12](https://www.python.org/downloads/) o más nuevo.
+La primera vez, Windows puede avisar que no conoce el programa, porque no tiene firma digital. Para abrirlo, tocá **Más información** y **Ejecutar de todas formas**.
+
+¿Preferís usar el código? Con [Python 3.12](https://www.python.org/downloads/) o más nuevo, [bajá el ZIP](https://github.com/bernalalexis-try/liviano/archive/refs/heads/main.zip), descomprimilo y abrí `Abrir Liviano.bat`.
 
 ## Cómo funciona
 
