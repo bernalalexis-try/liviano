@@ -20,6 +20,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Probar el código
+        env:
+          PYTHONUTF8: "1"
+        run: python -m unittest discover pruebas
+
       - name: Armar Liviano.exe
         run: |
           pip install pyinstaller==6.16.0

@@ -52,7 +52,7 @@ def _entradas(carpeta):
                         datos = entrada.stat(follow_symlinks=False)
                     except OSError:
                         continue
-                    if datos.st_file_attributes & 0x400:
+                    if datos.st_file_attributes & windows.ENLACE:
                         continue
                     if entrada.is_dir(follow_symlinks=False):
                         pila.append(entrada.path)

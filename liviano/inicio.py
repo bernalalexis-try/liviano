@@ -1,4 +1,6 @@
 import argparse
+import contextlib
+import http.client
 import os
 import shutil
 import subprocess
@@ -61,7 +63,7 @@ def ya_abierto(marca):
     except urllib.error.HTTPError as error:
         propio = error.headers.get("Server", "").startswith("Liviano")
         return direccion if error.code == 403 and propio else None
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         return None
 
 
@@ -102,4 +104,5 @@ def principal():
     finally:
         motor.terminar()
         datos.cerrar()
-        os.remove(marca)
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(marca)

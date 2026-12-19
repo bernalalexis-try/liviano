@@ -25,6 +25,7 @@ class Tarea:
     cantidad: int = 0
     terminados: int = 0
     cancelada: bool = False
+    pausada: bool = False
     errores: list = field(default_factory=list)
 
 
@@ -84,8 +85,9 @@ class Motor:
         hallados = {juego.id: juego for juego in steam.juegos(rutas)}
         with self._aviso:
             self.rutas = rutas
-            self.juegos = hallados
-            self.por_analizar = list(hallados)
+            # Un juego en la cola puede faltar si se desinstaló: la ventana todavía lo muestra.
+            self.juegos = {t.juego.id: t.juego for t in self.cola} | hallados
+            self.por_analizar = list(self.juegos)
             self.analizados = 0
             self._cambio()
 
@@ -104,6 +106,8 @@ class Motor:
     def pausar(self):
         with self._aviso:
             self.pausa = bool(self.cola) and not self.pausa
+            if self.pausa:
+                self.cola[0].pausada = True
             self._cambio()
 
     def cancelar(self, codigo):
@@ -203,9 +207,11 @@ class Motor:
         detenido = self._recorrer(tarea, sorted(lista, key=lambda a: -a.tamano))
         duracion = time.monotonic() - inicio
 
-        comprimido = tarea.tipo == "comprimir" and not (tarea.cancelada or detenido)
+        completa = not (tarea.cancelada or detenido or tarea.errores)
+        comprimido = tarea.tipo == "comprimir" and completa
         despues = self.analizar(juego, comprimido)
-        if comprimido and tarea.total > 200 << 20:
+        # Con pausas, la duración no sirve para calcular la velocidad.
+        if comprimido and not tarea.pausada and tarea.total > 200 << 20:
             self.datos.ajustar("velocidad", round(tarea.total / duracion))
         self._contar(tarea, antes, despues, detenido)
 
