@@ -1,4 +1,4 @@
-name: Armar el .exe
+name: Armar y publicar el .exe
 
 on:
   push:
@@ -6,7 +6,9 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency: release
 
 jobs:
   exe:
@@ -23,8 +25,28 @@ jobs:
           pip install pyinstaller==6.16.0
           pyinstaller --onefile --noconsole --name Liviano --add-data "liviano/web;liviano/web" Liviano.pyw
 
+      - name: Probar Liviano.exe
+        env:
+          PYTHONUTF8: "1"
+        run: python pruebas/probar_exe.py dist/Liviano.exe
+
       - uses: actions/upload-artifact@v4
         with:
           name: Liviano
           path: dist/Liviano.exe
           if-no-files-found: error
+
+      # Solo publica cuando cambia VERSION en liviano/__init__.py.
+      - name: Publicar la versión
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="v$(python -c 'import liviano; print(liviano.VERSION, end="")')"
+          publicadas=$(gh release list --limit 1000 --json tagName --jq '.[].tagName' | tr -d '\r')
+          if grep -qxF "$version" <<< "$publicadas"; then
+            echo "$version ya está publicada"
+          else
+            gh release create "$version" dist/Liviano.exe --target "$GITHUB_SHA" --title "Liviano $version" --generate-notes
+          fi
