@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="es" data-tema="oscuro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Liviano</title>
+<link rel="icon" href="/icono.svg">
+<link rel="stylesheet" href="/estilo.css">
+</head>
+<body>
+<nav id="menu" aria-label="Secciones"></nav>
+<main id="principal"></main>
+<div id="aviso" role="status"></div>
+<dialog id="pregunta" aria-labelledby="pregunta-titulo">
+<h2 id="pregunta-titulo"></h2>
+<p id="pregunta-texto"></p>
+<form method="dialog" class="fila">
+<button class="b" value="no">Cancelar</button>
+<button class="b p" value="si" id="pregunta-si"></button>
+</form>
+</dialog>
+<script src="/app.js"></script>
+</body>
+</html>

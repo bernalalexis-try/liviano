@@ -1,0 +1,337 @@
+import os
+import shutil
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
+
+from . import archivos, steam, windows
+
+CONVIENE = 10
+HILOS = 4
+MARGEN = 1 << 30
+
+
+class NoSePuede(Exception):
+    pass
+
+
+@dataclass
+class Tarea:
+    juego: steam.Juego
+    tipo: str
+    total: int = 0
+    hecho: int = 0
+    cantidad: int = 0
+    terminados: int = 0
+    cancelada: bool = False
+    errores: list = field(default_factory=list)
+
+
+def tamano(cantidad):
+    if cantidad < 1 << 30:
+        return f"{cantidad / (1 << 20):.0f} MB"
+    return f"{cantidad / (1 << 30):.1f} GB".replace(".", ",")
+
+
+class Motor:
+    def __init__(self, datos, temporal, carpeta_steam=None, extras=()):
+        self.datos = datos
+        self.temporal = temporal
+        self.steam = carpeta_steam
+        self.extras = list(extras)
+        self.juegos = {}
+        self.rutas = []
+        self.cola = []
+        self.por_analizar = []
+        self.analizando = None
+        self.analizados = 0
+        self.pausa = False
+        self.version = 0
+        self._aviso = threading.Condition(threading.RLock())
+        self._fin = False
+        self._hilo = threading.Thread(target=self._trabajar, daemon=True)
+
+    def empezar(self):
+        self.buscar()
+        self._hilo.start()
+
+    def terminar(self):
+        with self._aviso:
+            self._fin = True
+            self.pausa = False
+            for tarea in self.cola:
+                tarea.cancelada = True
+            self._aviso.notify_all()
+        if self._hilo.is_alive():
+            self._hilo.join()
+
+    @property
+    def ocupado(self):
+        with self._aviso:
+            return bool(self.cola)
+
+    def _cambio(self):
+        with self._aviso:
+            self.version += 1
+            self._aviso.notify_all()
+
+    def _clave(self, juego):
+        return os.path.normcase(juego.carpeta)
+
+    def buscar(self):
+        rutas = steam.bibliotecas(self.steam) + self.extras
+        hallados = {juego.id: juego for juego in steam.juegos(rutas)}
+        with self._aviso:
+            self.rutas = rutas
+            self.juegos = hallados
+            self.por_analizar = list(hallados)
+            self.analizados = 0
+            self._cambio()
+
+    def pedir(self, tipo, ids):
+        with self._aviso:
+            ocupados = {tarea.juego.id for tarea in self.cola}
+            nuevas = [
+                Tarea(self.juegos[codigo], tipo)
+                for codigo in dict.fromkeys(ids)
+                if codigo in self.juegos and codigo not in ocupados
+            ]
+            self.cola.extend(nuevas)
+            self._cambio()
+            return len(nuevas)
+
+    def pausar(self):
+        with self._aviso:
+            self.pausa = bool(self.cola) and not self.pausa
+            self._cambio()
+
+    def cancelar(self, codigo):
+        with self._aviso:
+            for posicion, tarea in enumerate(self.cola):
+                if tarea.juego.id != codigo:
+                    continue
+                if posicion:
+                    self.cola.pop(posicion)
+                else:
+                    tarea.cancelada = True
+                    self.pausa = False
+                break
+            self._cambio()
+
+    def vaciar(self):
+        with self._aviso:
+            del self.cola[1:]
+            self._cambio()
+
+    def _siguiente(self):
+        with self._aviso:
+            while not (self._fin or self.cola or self.por_analizar):
+                self._aviso.wait()
+            if self._fin:
+                return None, None
+            if self.cola:
+                return self.cola[0], self.cola[0].juego
+            self.analizando = self.juegos[self.por_analizar.pop(0)]
+            self._cambio()
+            return None, self.analizando
+
+    def _trabajar(self):
+        while True:
+            tarea, juego = self._siguiente()
+            if not juego:
+                return
+            try:
+                if tarea:
+                    self._procesar(tarea)
+                else:
+                    self.analizar(juego)
+            except NoSePuede as motivo:
+                self.datos.anotar("No se pudo", f"{juego.nombre}: {motivo}", True)
+            except Exception as error:
+                self.datos.anotar("Error", f"{juego.nombre}: {error}", True)
+            with self._aviso:
+                if tarea:
+                    self.cola.remove(tarea)
+                    self.pausa = False
+                else:
+                    self.analizando = None
+                    self.analizados += 1
+                    if not self.por_analizar:
+                        self.datos.anotar("Análisis terminado", f"{len(self.juegos)} juegos")
+                self._cambio()
+
+    def analizar(self, juego, comprimido=None):
+        clave = self._clave(juego)
+        previo = self.datos.juego(clave)
+        resumen = archivos.revisar(juego.carpeta, self.datos.omitidos(clave))
+        if previo and previo["firma"] == resumen.firma:
+            porcentaje = previo["porcentaje"]
+        else:
+            porcentaje = archivos.estimar(resumen.pendientes, self.temporal)
+        if comprimido is None:
+            comprimido = bool(previo and previo["comprimido"])
+        self.datos.guardar_juego(clave, resumen, porcentaje, comprimido)
+        return resumen
+
+    def _revisar_permiso(self, juego):
+        if windows.esta_abierto(juego.carpeta):
+            raise NoSePuede("está abierto. Cerralo y probá de nuevo.")
+        if steam.se_actualiza(juego):
+            raise NoSePuede("Steam lo está actualizando. Esperá a que termine.")
+        if windows.sistema_de_archivos(juego.carpeta) != "NTFS":
+            raise NoSePuede("el disco no usa NTFS.")
+
+    def _procesar(self, tarea):
+        juego = tarea.juego
+        self._revisar_permiso(juego)
+        antes = archivos.revisar(juego.carpeta, self.datos.omitidos(self._clave(juego)))
+        libre = shutil.disk_usage(juego.carpeta).free
+        if tarea.tipo == "comprimir":
+            lista = antes.pendientes
+            necesario = max((a.tamano for a in lista), default=0)
+        else:
+            lista = antes.comprimidos
+            necesario = antes.total - antes.disco + MARGEN
+        if lista and libre < necesario:
+            raise NoSePuede(f"hacen falta {tamano(necesario)} libres y hay {tamano(libre)}.")
+        tarea.total = sum(a.tamano for a in lista)
+        tarea.cantidad = len(lista)
+        self._cambio()
+
+        inicio = time.monotonic()
+        detenido = self._recorrer(tarea, sorted(lista, key=lambda a: -a.tamano))
+        duracion = time.monotonic() - inicio
+
+        comprimido = tarea.tipo == "comprimir" and not (tarea.cancelada or detenido)
+        despues = self.analizar(juego, comprimido)
+        if comprimido and tarea.total > 200 << 20:
+            self.datos.ajustar("velocidad", round(tarea.total / duracion))
+        self._contar(tarea, antes, despues, detenido)
+
+    def _recorrer(self, tarea, lista):
+        omitidos = []
+        detenido = threading.Event()
+        control = [time.monotonic()]
+
+        def hacer(archivo):
+            with self._aviso:
+                while self.pausa and not tarea.cancelada:
+                    self._aviso.wait()
+                if tarea.cancelada or detenido.is_set():
+                    return
+                revisar = time.monotonic() - control[0] > 5
+                if revisar:
+                    control[0] = time.monotonic()
+            if revisar and windows.esta_abierto(tarea.juego.carpeta):
+                detenido.set()
+                return
+            try:
+                if tarea.tipo == "descomprimir":
+                    windows.descomprimir(archivo.ruta)
+                elif not windows.comprimir(archivo.ruta):
+                    omitidos.append(archivo)
+            except OSError as error:
+                tarea.errores.append(error)
+            with self._aviso:
+                tarea.hecho += archivo.tamano
+                tarea.terminados += 1
+
+        with ThreadPoolExecutor(HILOS) as grupo:
+            for futuro in as_completed([grupo.submit(hacer, archivo) for archivo in lista]):
+                futuro.result()
+        if omitidos:
+            self.datos.omitir(self._clave(tarea.juego), omitidos)
+        return detenido.is_set()
+
+    def _contar(self, tarea, antes, despues, detenido):
+        nombre = tarea.juego.nombre
+        cambio = f"{nombre}: de {tamano(antes.disco)} a {tamano(despues.disco)}"
+        accion = "Compresión" if tarea.tipo == "comprimir" else "Descompresión"
+        if tarea.errores:
+            self.datos.anotar(
+                "Archivos sin procesar",
+                f"{nombre}: {len(tarea.errores)}. Primer motivo: {tarea.errores[0].strerror}",
+                True,
+            )
+        if tarea.cancelada:
+            self.datos.anotar(f"{accion} cancelada", cambio)
+        elif detenido:
+            self.datos.anotar(f"{accion} detenida", f"{cambio}. Se abrió el juego.", True)
+        else:
+            self.datos.anotar(f"{accion} terminada", cambio)
+
+    def _ver_juego(self, juego):
+        datos = self.datos.juego(self._clave(juego))
+        base = {
+            "id": juego.id,
+            "nombre": juego.nombre,
+            "disco": os.path.splitdrive(juego.carpeta)[0].upper(),
+            "biblioteca": juego.biblioteca,
+        }
+        if not datos:
+            return base | {
+                "tamano": 0, "ahorrado": 0, "potencial": 0, "nuevo": 0,
+                "pendiente": 0, "archivos": 0, "estado": "sin", "conviene": False,
+            }
+        ahorrado = datos["total"] - datos["disco"]
+        potencial = datos["pendiente"] * datos["porcentaje"] / 100
+        estado = "si" if datos["comprimido"] else "parte" if ahorrado else "no"
+        return base | {
+            "tamano": datos["total"],
+            "ahorrado": ahorrado,
+            "potencial": potencial,
+            "nuevo": datos["pendiente"] if estado == "si" else 0,
+            "pendiente": datos["pendiente"],
+            "archivos": datos["archivos"],
+            "estado": estado,
+            "conviene": estado != "si" and potencial * 100 >= datos["total"] * CONVIENE > 0,
+        }
+
+    def _discos(self):
+        vistos = {}
+        for ruta in self.rutas:
+            letra = os.path.splitdrive(ruta)[0].upper()
+            if letra in vistos:
+                continue
+            try:
+                uso = shutil.disk_usage(letra + "\\")
+            except OSError:
+                continue
+            vistos[letra] = {"disco": letra, "total": uso.total, "libre": uso.free}
+        return list(vistos.values())
+
+    def progreso(self):
+        with self._aviso:
+            return {
+                "version": self.version,
+                "pausa": self.pausa,
+                "cola": [
+                    {
+                        "id": t.juego.id, "tipo": t.tipo, "total": t.total, "hecho": t.hecho,
+                        "cantidad": t.cantidad, "terminados": t.terminados,
+                        "cancelada": t.cancelada,
+                    }
+                    for t in self.cola
+                ],
+            }
+
+    def estado(self):
+        with self._aviso:
+            juegos = list(self.juegos.values())
+            progreso = self.progreso()
+            analisis = {
+                "nombre": self.analizando.nombre if self.analizando else "",
+                "hechos": self.analizados,
+                "total": len(juegos),
+                "activo": bool(self.analizando or self.por_analizar),
+            }
+        return progreso | {
+            "juegos": [self._ver_juego(juego) for juego in juegos],
+            "analisis": analisis,
+            "discos": self._discos(),
+            "bibliotecas": self.rutas,
+            "actividad": self.datos.actividad(),
+            "velocidad": int(self.datos.ajuste("velocidad", 50_000_000)),
+            "tema": self.datos.ajuste("tema", "oscuro"),
+        }
