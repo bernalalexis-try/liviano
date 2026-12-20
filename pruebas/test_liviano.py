@@ -17,7 +17,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from liviano import archivos, inicio, motor, servidor, windows
-from liviano.datos import Datos
+from liviano.datos import BaseDanada, Datos
 from liviano.motor import Motor, Tarea
 
 MANIFIESTO = '"AppState"\n{\n"appid" "1"\n"name" "Prueba"\n"installdir" "Prueba"\n"StateFlags" "4"\n}\n'
@@ -81,6 +81,25 @@ class PruebaMotor(unittest.TestCase):
             self.assertIsNone(self.datos.ajuste("velocidad", None))
             self.comprimir()
             self.assertIsNotNone(self.datos.ajuste("velocidad", None))
+
+    def test_mantiene_la_pc_despierta_solo_mientras_trabaja(self):
+        continuo, sistema = 0x80000000, 0x1
+        fijar = windows._k.SetThreadExecutionState
+        estados = []
+
+        def comprimir(ruta):
+            # El análisis del final también comprime, pero solo muestras.
+            if ruta.endswith("datos.bin"):
+                # Windows devuelve lo que este hilo tenía pedido antes.
+                estados.append(fijar(continuo | sistema))
+            return True
+
+        with mock.patch.object(windows, "comprimir", comprimir):
+            self.comprimir()
+        self.assertEqual(estados, [continuo | sistema])
+        with self.assertRaises(OSError), windows.despierta():
+            raise OSError
+        self.assertEqual(fijar(continuo), continuo)
 
     def con_espacio(self, libre):
         uso = mock.Mock(total=1 << 40, free=libre)
@@ -276,8 +295,87 @@ class PruebaServidor(unittest.TestCase):
         cerrar.assert_called_once()
         self.assertGreaterEqual(reloj.ahora, 3600 + servidor.SIN_VENTANA)
 
+    def test_en_pausa_y_sin_ventana_se_cierra(self):
+        abierta = mock.Mock(**{"poll.return_value": None})
+        cerrada = mock.Mock(**{"poll.return_value": 0})
+        casos = (
+            (False, None, True), (True, None, False), (True, cerrada, False), (True, abierta, True),
+        )
+        for pausa, ventana, sigue in casos:
+            with self.subTest(pausa=pausa, ventana=ventana):
+                prueba = servidor.Servidor(mock.Mock(ocupado=True, pausa=pausa))
+                self.addCleanup(prueba.server_close)
+                prueba.ventana = ventana
+                prueba.sigue(0)
+
+                def terminar(_, cola=prueba.motor):
+                    cola.ocupado = False
+
+                with mock.patch.object(servidor.time, "sleep", side_effect=terminar) as espera, \
+                        mock.patch.object(prueba, "shutdown") as cerrar:
+                    prueba.vigilar()
+                cerrar.assert_called_once()
+                self.assertEqual(espera.called, sigue)
+
 
 class PruebaInicio(unittest.TestCase):
+    def danar_base(self, carpeta):
+        ruta = os.path.join(carpeta, "liviano.db")
+        with open(ruta, "wb") as archivo:
+            archivo.write(b"esto no es una base" * 100)
+        return ruta
+
+    def test_ofrece_una_base_nueva_si_esta_danada(self):
+        with tempfile.TemporaryDirectory() as base:
+            ruta = self.danar_base(base)
+            with open(ruta, "rb") as archivo:
+                danada = archivo.read()
+            with mock.patch.object(windows, "preguntar", return_value=False):
+                self.assertIsNone(inicio.abrir_datos(ruta, True))
+            self.assertEqual(os.listdir(base), ["liviano.db"])
+            with mock.patch.object(windows, "preguntar", return_value=True):
+                datos = inicio.abrir_datos(ruta, True)
+            self.assertEqual(datos.actividad(), [])
+            datos.cerrar()
+            (copia,) = set(os.listdir(base)) - {"liviano.db"}
+            with open(os.path.join(base, copia), "rb") as archivo:
+                self.assertEqual(archivo.read(), danada)
+
+    def test_sin_ventana_no_pregunta_por_la_base_danada(self):
+        with tempfile.TemporaryDirectory() as base, \
+                mock.patch.object(windows, "preguntar") as preguntar:
+            with self.assertRaises(BaseDanada):
+                inicio.abrir_datos(self.danar_base(base), False)
+        preguntar.assert_not_called()
+
+    def test_una_base_ocupada_no_se_toma_por_danada(self):
+        with tempfile.TemporaryDirectory() as base:
+            ruta = os.path.join(base, "liviano.db")
+            otro = sqlite3.connect(ruta)
+            self.addCleanup(otro.close)
+            otro.execute("BEGIN EXCLUSIVE")
+            conectar = sqlite3.connect
+            with mock.patch.object(
+                sqlite3, "connect", lambda *a, **k: conectar(*a, timeout=0, **k)
+            ), mock.patch.object(windows, "preguntar") as preguntar, \
+                    self.assertRaises(sqlite3.OperationalError):
+                inicio.abrir_datos(ruta, True)
+            otro.close()
+        preguntar.assert_not_called()
+
+    def test_detecta_una_base_danada_por_dentro(self):
+        with tempfile.TemporaryDirectory() as base:
+            ruta = os.path.join(base, "liviano.db")
+            datos = Datos(ruta)
+            for numero in range(100):
+                datos.anotar("Prueba", f"{numero} " * 200)
+            datos.cerrar()
+            with open(ruta, "r+b") as archivo:
+                archivo.seek(os.path.getsize(ruta) // 2 // 4096 * 4096)
+                archivo.write(b"\xff" * 4096)
+            with self.assertRaises(BaseDanada):
+                Datos(ruta)
+
     def test_otro_programa_en_el_mismo_puerto(self):
         with socket.create_server(("127.0.0.1", 0)) as ajeno, tempfile.TemporaryDirectory() as base:
             def responder():

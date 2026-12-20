@@ -6,13 +6,14 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import traceback
 import urllib.error
 import urllib.request
 import webbrowser
 
 from . import steam, windows
-from .datos import Datos
+from .datos import BaseDanada, Datos
 from .motor import Motor
 from .servidor import Servidor, atender
 
@@ -75,6 +76,27 @@ def ya_abierto(marca):
         return None
 
 
+def abrir_datos(ruta, preguntar):
+    try:
+        return Datos(ruta)
+    except BaseDanada:
+        if not preguntar:
+            raise
+    texto = (
+        "La base de datos de Liviano está dañada. ¿Querés empezar con una nueva?\n\n"
+        "Tus juegos no se tocan. Se pierden el historial y los ajustes, "
+        "y la base dañada queda guardada en la misma carpeta."
+    )
+    if not windows.preguntar(texto):
+        return None
+    copia = f"{os.path.splitext(ruta)[0]}-danada-{time.strftime('%Y%m%d-%H%M%S')}.db"
+    os.rename(ruta, copia)
+    # SQLite podría aplicar este archivo de la base vieja sobre la nueva.
+    with contextlib.suppress(FileNotFoundError):
+        os.rename(f"{ruta}-journal", f"{copia}-journal")
+    return Datos(ruta)
+
+
 def principal():
     opciones = argparse.ArgumentParser(prog="liviano")
     opciones.add_argument("--datos", default=os.path.expandvars(r"%LOCALAPPDATA%\Liviano"))
@@ -86,7 +108,9 @@ def principal():
     os.makedirs(elegido.datos, exist_ok=True)
     perfil = os.path.join(os.path.abspath(elegido.datos), "ventana")
     marca = os.path.join(elegido.datos, "abierto.txt")
-    datos = Datos(os.path.join(elegido.datos, "liviano.db"))
+    datos = abrir_datos(os.path.join(elegido.datos, "liviano.db"), not elegido.sin_ventana)
+    if not datos:
+        return
     direccion = ya_abierto(marca)
     if direccion:
         abrir_ventana(direccion, perfil, datos.ajuste("tema", "oscuro"))
@@ -106,6 +130,7 @@ def principal():
         if not elegido.sin_ventana:
             ventana = abrir_ventana(servidor.direccion, perfil, datos.ajuste("tema", "oscuro"))
             if ventana:
+                servidor.ventana = ventana
                 threading.Thread(
                     target=avisar_al_cerrar, args=(ventana, servidor), daemon=True
                 ).start()

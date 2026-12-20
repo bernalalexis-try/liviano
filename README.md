@@ -34,7 +34,9 @@ Porque sus archivos ya vienen comprimidos. Si el ahorro estimado es menor al 10%
 
 ### ¿Qué pasa si cierro la ventana?
 
-Si hay juegos en la cola, Liviano sigue hasta terminarlos. Si volvés a abrirlo, vas a ver el avance.
+Si hay juegos en la cola, Liviano sigue hasta terminarlos. Si volvés a abrirlo, vas a ver el avance. Mientras trabaja, la PC no se suspende sola.
+
+Si está en pausa, se cierra y la cola se vacía. El juego que quedó por la mitad funciona igual y lo podés terminar después.
 
 ### ¿Y si el juego se actualiza?
 

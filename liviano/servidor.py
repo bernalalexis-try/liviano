@@ -28,6 +28,7 @@ class Servidor(ThreadingHTTPServer):
     def __init__(self, motor, puerto=0):
         super().__init__(("127.0.0.1", puerto), Pedido)
         self.motor = motor
+        self.ventana = None
         self.clave = secrets.token_urlsafe(32)
         self.sigue()
 
@@ -42,9 +43,15 @@ class Servidor(ThreadingHTTPServer):
     def sigue(self, segundos=SIN_VENTANA):
         self.vence = time.monotonic() + segundos
 
+    @property
+    def _hay_trabajo(self):
+        # En pausa nada avanza: sin una ventana para seguir, quedaría abierto para siempre.
+        con_ventana = self.ventana is not None and self.ventana.poll() is None
+        return self.motor.ocupado and (not self.motor.pausa or con_ventana)
+
     def vigilar(self):
         ahora = time.monotonic()
-        while ahora < self.vence or self.motor.ocupado:
+        while ahora < self.vence or self._hay_trabajo:
             time.sleep(1)
             antes, ahora = ahora, time.monotonic()
             # Un salto así es la PC que estuvo suspendida: la ventana puede seguir abierta.

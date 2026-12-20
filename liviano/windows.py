@@ -1,3 +1,4 @@
+import contextlib
 import ctypes
 import os
 from ctypes import wintypes
@@ -17,6 +18,11 @@ _COMPARTIR = 0x1 | 0x4
 _ABRIR = 3
 _INVALIDO = ctypes.c_void_p(-1).value
 _ICONO_DE_ERROR = 0x10
+_ICONO_DE_AVISO = 0x30
+_SI_O_NO = 0x4
+_SI = 6
+_HASTA_AVISAR = 0x80000000
+_DESPIERTA = 0x1
 
 _k = ctypes.WinDLL("kernel32", use_last_error=True)
 _p = ctypes.WinDLL("psapi", use_last_error=True)
@@ -44,6 +50,8 @@ _k.GetVolumeInformationW.argtypes = [
     wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD, wintypes.LPVOID,
     wintypes.LPVOID, wintypes.LPVOID, wintypes.LPWSTR, wintypes.DWORD,
 ]
+_k.SetThreadExecutionState.argtypes = [wintypes.DWORD]
+_k.SetThreadExecutionState.restype = wintypes.DWORD
 _u.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
 
 
@@ -59,6 +67,20 @@ class _Formato(ctypes.Structure):
 
 def mostrar_error(texto):
     _u.MessageBoxW(None, texto, "Liviano", _ICONO_DE_ERROR)
+
+
+def preguntar(texto):
+    return _u.MessageBoxW(None, texto, "Liviano", _SI_O_NO | _ICONO_DE_AVISO) == _SI
+
+
+@contextlib.contextmanager
+def despierta():
+    """Evita que la PC se suspenda sola. Vale para el hilo que lo usa."""
+    _k.SetThreadExecutionState(_HASTA_AVISAR | _DESPIERTA)
+    try:
+        yield
+    finally:
+        _k.SetThreadExecutionState(_HASTA_AVISAR)
 
 
 def larga(ruta):

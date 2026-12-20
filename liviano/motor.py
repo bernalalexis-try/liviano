@@ -261,10 +261,12 @@ class Motor:
                 detenido = motivo
                 return
             try:
-                if tarea.tipo == "descomprimir":
-                    windows.descomprimir(archivo.ruta)
-                elif not windows.comprimir(archivo.ruta):
-                    omitidos.append(archivo)
+                # Se pide por archivo: así, en pausa, la PC se puede suspender.
+                with windows.despierta():
+                    if tarea.tipo == "descomprimir":
+                        windows.descomprimir(archivo.ruta)
+                    elif not windows.comprimir(archivo.ruta):
+                        omitidos.append(archivo)
             except OSError as error:
                 tarea.errores.append(error)
             with self._aviso:

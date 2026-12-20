@@ -35,12 +35,36 @@ CREATE TABLE IF NOT EXISTS ajustes (
 """
 
 
+DANADA = {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB}
+
+
+class BaseDanada(Exception):
+    pass
+
+
 class Datos:
     def __init__(self, ruta):
         self._candado = threading.Lock()
         self._db = sqlite3.connect(ruta, check_same_thread=False)
         self._db.row_factory = sqlite3.Row
-        self._db.executescript(ESQUEMA)
+        try:
+            self._preparar()
+        except Exception:
+            # Si queda abierta, Windows no deja mover el archivo.
+            self._db.close()
+            raise
+
+    def _preparar(self):
+        try:
+            self._db.executescript(ESQUEMA)
+            revision = self._db.execute("PRAGMA quick_check(1)").fetchone()[0]
+        except sqlite3.DatabaseError as error:
+            # El motivo general está en los primeros 8 bits del código.
+            if error.sqlite_errorcode & 0xFF in DANADA:
+                raise BaseDanada(str(error)) from error
+            raise
+        if revision != "ok":
+            raise BaseDanada(revision)
 
     def _hacer(self, consulta, valores=()):
         with self._candado, self._db:
