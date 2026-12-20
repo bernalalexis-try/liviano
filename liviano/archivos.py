@@ -99,7 +99,8 @@ def estimar(archivos, temporal):
     azar = random.Random(1)
     original = final = 0
     vistos = set()
-    with tempfile.TemporaryDirectory(dir=temporal) as carpeta:
+    fallo = None
+    with tempfile.TemporaryDirectory(dir=temporal, ignore_cleanup_errors=True) as carpeta:
         for numero in range(MUESTRAS):
             punto = azar.randrange(limites[-1])
             indice = bisect.bisect_right(limites, punto)
@@ -115,12 +116,19 @@ def estimar(archivos, temporal):
             except OSError:
                 continue
             muestra = os.path.join(carpeta, str(numero))
-            with open(muestra, "wb") as destino:
-                destino.write(datos)
-            if len(datos) > windows.MINIMO:
-                windows.comprimir(muestra)
-                final += windows.en_disco(muestra)
-            else:
-                final += len(datos)
+            ocupa = len(datos)
+            try:
+                with open(muestra, "wb") as destino:
+                    destino.write(datos)
+                if len(datos) > windows.MINIMO:
+                    windows.comprimir(muestra)
+                    ocupa = windows.en_disco(muestra)
+            except OSError as error:
+                # Otro programa, como un antivirus, puede trabar una muestra: sirven las demás.
+                fallo = error
+                continue
+            final += ocupa
             original += len(datos)
+    if fallo and not original:
+        raise fallo
     return max(0.0, 100 * (1 - final / original)) if original else 0.0

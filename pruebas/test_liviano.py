@@ -14,7 +14,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from liviano import inicio, motor, servidor, windows
+from liviano import archivos, inicio, motor, servidor, windows
 from liviano.datos import Datos
 from liviano.motor import Motor, Tarea
 
@@ -153,6 +153,35 @@ class PruebaMotor(unittest.TestCase):
         self.assertTrue(self.motor._hilo.is_alive())
 
 
+class PruebaEstimar(unittest.TestCase):
+    def setUp(self):
+        base = tempfile.TemporaryDirectory()
+        self.addCleanup(base.cleanup)
+        self.temporal = base.name
+        ruta = os.path.join(base.name, "datos.bin")
+        with open(ruta, "wb") as archivo:
+            archivo.truncate(8 << 20)
+        self.archivos = [archivos.Archivo(ruta, 8 << 20, 0, 8 << 20, False)]
+
+    def test_saltea_una_muestra_que_falla(self):
+        real = windows.comprimir
+        intentos = []
+
+        def fallar_la_primera(ruta):
+            intentos.append(ruta)
+            if len(intentos) == 1:
+                raise PermissionError(13, "Acceso denegado")
+            return real(ruta)
+
+        with mock.patch.object(windows, "comprimir", fallar_la_primera):
+            self.assertGreater(archivos.estimar(self.archivos, self.temporal), 50)
+
+    def test_avisa_si_fallan_todas_las_muestras(self):
+        fallar = mock.Mock(side_effect=OSError(28, "No hay espacio"))
+        with mock.patch.object(windows, "comprimir", fallar), self.assertRaises(OSError):
+            archivos.estimar(self.archivos, self.temporal)
+
+
 class PruebaWindows(unittest.TestCase):
     def test_encuentra_un_juego_abierto_desde_un_enlace(self):
         with tempfile.TemporaryDirectory() as base:
@@ -202,6 +231,34 @@ class PruebaInicio(unittest.TestCase):
                 archivo.write(f"http://127.0.0.1:{ajeno.getsockname()[1]}/?clave=vieja")
             self.assertIsNone(inicio.ya_abierto(marca))
             hilo.join(5)
+
+    def test_encuentra_el_que_ya_esta_abierto_aunque_haya_un_proxy(self):
+        abierto = servidor.Servidor(mock.Mock(ocupado=False))
+        self.addCleanup(abierto.server_close)
+        abierto.timeout = 5
+        threading.Thread(target=abierto.handle_request, daemon=True).start()
+        # Nadie atiende en el puerto 9: si el pedido va por el proxy, falla.
+        proxy = {"http_proxy": "http://127.0.0.1:9", "no_proxy": ""}
+        with tempfile.TemporaryDirectory() as base, mock.patch.dict(os.environ, proxy):
+            marca = os.path.join(base, "abierto.txt")
+            with open(marca, "w", encoding="utf-8") as archivo:
+                archivo.write(abierto.direccion)
+            self.assertEqual(inicio.ya_abierto(marca), abierto.direccion)
+
+    def test_al_cerrar_no_borra_la_marca_de_otro(self):
+        with tempfile.TemporaryDirectory() as base:
+            marca = os.path.join(base, "abierto.txt")
+
+            def atender(servidor):
+                servidor.server_close()
+                with open(marca, "w", encoding="utf-8") as archivo:
+                    archivo.write("http://127.0.0.1:1/?clave=otra")
+
+            argumentos = ["liviano", "--sin-steam", "--sin-ventana", "--datos", base]
+            with mock.patch.object(sys, "argv", argumentos), \
+                    mock.patch.object(inicio, "atender", atender):
+                inicio.principal()
+            self.assertTrue(os.path.exists(marca))
 
     def test_al_volver_a_abrir_respeta_el_tema(self):
         with tempfile.TemporaryDirectory() as base:

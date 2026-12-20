@@ -54,11 +54,17 @@ def avisar_al_cerrar(ventana, servidor):
     servidor.sigue(5)
 
 
+def leer_marca(marca):
+    with open(marca, encoding="utf-8") as archivo:
+        return archivo.read().strip()
+
+
 def ya_abierto(marca):
+    # Sin proxy: si Windows tiene uno, el pedido saldría por ahí y no llegaría a Liviano.
+    directo = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with open(marca, encoding="utf-8") as archivo:
-            direccion = archivo.read().strip()
-        with urllib.request.urlopen(direccion.split("?")[0], timeout=1):
+        direccion = leer_marca(marca)
+        with directo.open(direccion.split("?")[0], timeout=1):
             return None
     except urllib.error.HTTPError as error:
         propio = error.headers.get("Server", "").startswith("Liviano")
@@ -105,5 +111,7 @@ def principal():
     finally:
         motor.terminar()
         datos.cerrar()
+        # Si se abrió otro Liviano mientras este cerraba, la marca ya es del nuevo.
         with contextlib.suppress(FileNotFoundError):
-            os.remove(marca)
+            if leer_marca(marca) == servidor.direccion:
+                os.remove(marca)
