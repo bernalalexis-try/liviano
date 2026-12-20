@@ -203,6 +203,17 @@ class PruebaInicio(unittest.TestCase):
             self.assertIsNone(inicio.ya_abierto(marca))
             hilo.join(5)
 
+    def test_al_volver_a_abrir_respeta_el_tema(self):
+        with tempfile.TemporaryDirectory() as base:
+            datos = Datos(os.path.join(base, "liviano.db"))
+            datos.ajustar("tema", "claro")
+            datos.cerrar()
+            with mock.patch.object(sys, "argv", ["liviano", "--datos", base]), \
+                    mock.patch.object(inicio, "ya_abierto", lambda _: "http://127.0.0.1/"), \
+                    mock.patch.object(inicio, "abrir_ventana") as abrir:
+                inicio.principal()
+        self.assertEqual(abrir.call_args.args[2], "claro")
+
     def test_cierra_bien_si_falta_la_marca(self):
         with tempfile.TemporaryDirectory() as base:
             def atender(servidor):

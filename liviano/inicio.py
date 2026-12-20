@@ -78,15 +78,16 @@ def principal():
     os.makedirs(elegido.datos, exist_ok=True)
     perfil = os.path.join(os.path.abspath(elegido.datos), "ventana")
     marca = os.path.join(elegido.datos, "abierto.txt")
+    datos = Datos(os.path.join(elegido.datos, "liviano.db"))
     direccion = ya_abierto(marca)
     if direccion:
-        abrir_ventana(direccion, perfil, "oscuro")
+        abrir_ventana(direccion, perfil, datos.ajuste("tema", "oscuro"))
+        datos.cerrar()
         return
 
     temporal = os.path.join(elegido.datos, "temporal")
     shutil.rmtree(temporal, ignore_errors=True)
     os.makedirs(temporal, exist_ok=True)
-    datos = Datos(os.path.join(elegido.datos, "liviano.db"))
     raiz = None if elegido.sin_steam else steam.carpeta_de_steam()
     motor = Motor(datos, temporal, raiz, [os.path.abspath(b) for b in elegido.biblioteca])
     servidor = Servidor(motor)
