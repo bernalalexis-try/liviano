@@ -123,8 +123,8 @@ class Motor:
                 if posicion:
                     self.cola.pop(posicion)
                 else:
+                    # La pausa sigue: cancelar un juego no tiene que arrancar el próximo.
                     tarea.cancelada = True
-                    self.pausa = False
                 break
             self._cambio()
 
@@ -242,9 +242,11 @@ class Motor:
 
         if tarea.recorrida and not tarea.errores:
             comprimido = tarea.tipo == "comprimir"
+        elif tarea.tipo == "descomprimir" and tarea.terminados:
+            comprimido = False
         else:
-            # Si no llegó a tocar ningún archivo, el juego queda como estaba.
-            comprimido = False if tarea.terminados else None
+            # Queda como estaba: si ya figuraba comprimido, lo que falta sigue en Actualizaciones.
+            comprimido = None
         despues = self.analizar(juego, comprimido)
         # Con pausas, la duración no sirve para calcular la velocidad.
         if comprimido and not tarea.pausada and tarea.total > 200 << 20:

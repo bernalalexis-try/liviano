@@ -203,6 +203,38 @@ class PruebaMotor(unittest.TestCase):
         self.assertEqual(juego["estado"], "si")
         self.assertEqual(juego["nuevo"], 50_000)
 
+    def test_recomprimir_a_medias_sigue_en_actualizaciones(self):
+        self.comprimir()
+        for nombre in ("bien.bin", "trabado.bin"):
+            with open(os.path.join(self.carpeta, nombre), "wb") as archivo:
+                archivo.truncate(50_000)
+        real = windows.comprimir
+
+        def fallar(ruta):
+            if ruta.endswith("trabado.bin"):
+                raise PermissionError(13, "Acceso denegado")
+            return real(ruta)
+
+        with mock.patch.object(windows, "comprimir", fallar):
+            juego = self.comprimir()
+        self.assertEqual(juego["estado"], "si")
+        self.assertEqual(juego["nuevo"], 50_000)
+
+    def test_descomprimir_a_medias_no_queda_como_comprimido(self):
+        with open(os.path.join(self.carpeta, "trabado.bin"), "wb") as archivo:
+            archivo.truncate(50_000)
+        self.comprimir()
+        real = windows.descomprimir
+
+        def fallar(ruta):
+            if ruta.endswith("trabado.bin"):
+                raise PermissionError(13, "Acceso denegado")
+            real(ruta)
+
+        with mock.patch.object(windows, "descomprimir", fallar):
+            self.motor._procesar(Tarea(self.motor.juegos["1"], "descomprimir"))
+        self.assertEqual(self.motor.estado()["juegos"][0]["estado"], "parte")
+
     def test_si_no_puede_estimar_guarda_el_resultado_y_reintenta(self):
         self.comprimir()
         juego = self.motor.juegos["1"]
@@ -247,6 +279,34 @@ class PruebaMotor(unittest.TestCase):
         self.assertTrue(listo)
         self.assertEqual(pausas, [(True, True), (True, True)])
         self.assertFalse(self.motor.pausa)
+
+    def test_cancelar_en_pausa_no_arranca_el_proximo(self):
+        self.motor.juegos["2"] = replace(self.motor.juegos["1"], id="2")
+        self.motor.por_analizar = []
+        self.motor.pedir("comprimir", ["1", "2"])
+        self.motor.pausar()
+        hechos = []
+
+        def comprimir(ruta):
+            if ruta.endswith("datos.bin"):
+                hechos.append(ruta)
+            return True
+
+        def esperar(condicion):
+            with self.motor._aviso:
+                self.assertTrue(self.motor._aviso.wait_for(condicion, 10))
+
+        with mock.patch.object(windows, "comprimir", comprimir):
+            self.motor._hilo.start()
+            self.addCleanup(self.motor.terminar)
+            self.motor.cancelar("1")
+            # Con la cantidad puesta, el segundo juego ya está listo para empezar.
+            esperar(lambda: len(self.motor.cola) == 1 and self.motor.cola[0].cantidad)
+            self.assertTrue(self.motor.pausa)
+            self.assertEqual(hechos, [])
+            self.motor.pausar()
+            esperar(lambda: not self.motor.cola)
+        self.assertEqual(len(hechos), 1)
 
     def test_si_no_puede_anotar_sigue_con_la_cola(self):
         def fallar(*_):
