@@ -12,7 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from liviano import inicio, windows
+from liviano import inicio, motor, servidor, windows
 from liviano.datos import Datos
 from liviano.motor import Motor, Tarea
 
@@ -85,6 +85,65 @@ class PruebaMotor(unittest.TestCase):
         estado = self.motor.estado()
         ids = {juego["id"] for juego in estado["juegos"]}
         self.assertIn(estado["cola"][0]["id"], ids)
+
+    def test_se_detiene_si_steam_empieza_a_actualizar(self):
+        for numero in range(20):
+            with open(os.path.join(self.carpeta, f"{numero}.bin"), "wb") as archivo:
+                archivo.truncate(100_000)
+        hechos = []
+
+        def comprimir(ruta):
+            if ruta.startswith(windows.larga(self.carpeta)):
+                hechos.append(ruta)
+            return True
+
+        with mock.patch.object(motor, "CONTROL", -1), \
+                mock.patch.object(windows, "comprimir", comprimir), \
+                mock.patch.object(motor.steam, "se_actualiza", lambda _: bool(hechos)):
+            juego = self.comprimir()
+        self.assertLess(len(hechos), 20)
+        self.assertEqual(juego["estado"], "no")
+        self.assertIn("Steam", self.datos.actividad()[0]["detalle"])
+
+    def test_buscar_durante_el_analisis_no_cuenta_de_mas(self):
+        real = self.motor.analizar
+        hechos = []
+
+        def analizar(juego):
+            if not hechos:
+                self.motor.buscar()
+                hechos.append(self.motor.estado()["analisis"]["hechos"])
+            return real(juego)
+
+        with mock.patch.object(self.motor, "analizar", analizar):
+            self.motor.empezar()
+            self.addCleanup(self.motor.terminar)
+            with self.motor._aviso:
+                listo = self.motor._aviso.wait_for(
+                    lambda: not (self.motor.analizando or self.motor.por_analizar), 10
+                )
+        self.assertTrue(listo)
+        analisis = self.motor.estado()["analisis"]
+        self.assertEqual(hechos, [0])
+        self.assertEqual(analisis["hechos"], analisis["total"])
+
+
+class PruebaServidor(unittest.TestCase):
+    def test_sigue_abierto_al_volver_de_la_suspension(self):
+        reloj = mock.Mock(ahora=0)
+        reloj.monotonic = lambda: reloj.ahora
+
+        def dormir(segundos):
+            reloj.ahora += segundos if reloj.ahora else 3600
+
+        reloj.sleep = dormir
+        with mock.patch.object(servidor, "time", reloj):
+            prueba = servidor.Servidor(mock.Mock(ocupado=False))
+            self.addCleanup(prueba.server_close)
+            with mock.patch.object(prueba, "shutdown") as cerrar:
+                prueba.vigilar()
+        cerrar.assert_called_once()
+        self.assertGreaterEqual(reloj.ahora, 3600 + servidor.SIN_VENTANA)
 
 
 class PruebaInicio(unittest.TestCase):

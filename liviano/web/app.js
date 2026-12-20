@@ -62,6 +62,9 @@ const icono = (nombre) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONOS[
 
 const enCola = (juego) => progreso.cola.some((t) => t.id === juego.id);
 const buscar = (id) => estado.juegos.find((j) => j.id === id);
+const sePuedeComprimir = (juego) => !["si", "sin"].includes(juego.estado) && !enCola(juego);
+const marcadosValidos = () =>
+  estado.juegos.filter((j) => marcados.has(j.id) && sePuedeComprimir(j)).map((j) => j.id);
 const ahorro = (juego) => (juego.estado === "si" ? juego.ahorrado : juego.ahorrado + juego.potencial);
 const recomendados = () =>
   estado.juegos.filter((j) => j.conviene && !enCola(j)).sort((a, b) => b.potencial - a.potencial);
@@ -161,7 +164,7 @@ const PANTALLAS = {
       lista.map(([v, t]) => `<option value="${v}" ${v === valor ? "selected" : ""}>${t}</option>`).join("");
     const discos = [...new Set(estado.juegos.map((j) => j.disco))].sort();
     const situaciones = ["Conviene", "No conviene", "En la cola", "En parte", "Comprimido"];
-    const cantidad = [...marcados].filter((id) => buscar(id) && !enCola(buscar(id))).length;
+    const cantidad = marcadosValidos().length;
     return `${cabecera("Biblioteca", "Tus juegos, ordenados por lo que más conviene comprimir", boton("analizar", "Volver a analizar", "", estado.analisis.activo) + boton("marcados", `Comprimir elegidos${cantidad ? ` (${cantidad})` : ""}`, "", !cantidad) + boton("recomendados", "Comprimir recomendados", "p", !recomendados().length))}${analisis()}<div class="nums">${dato("juego", estado.juegos.length, "juegos encontrados")}${dato("disco", tamano(suma(estado.juegos, "tamano") - suma(estado.juegos, "ahorrado")), "ocupan ahora")}${dato("apretar", tamano(suma(recomendados(), "potencial")), "para recuperar (estimado)")}</div><div class="fila filtros"><input type="search" data-filtro="texto" placeholder="Buscar un juego" aria-label="Buscar un juego" value="${limpio(filtro.texto)}"><select data-filtro="disco" aria-label="Disco">${opciones([["", "Todos los discos"], ...discos.map((d) => [d, d])], filtro.disco)}</select><select data-filtro="estado" aria-label="Estado">${opciones([["", "Todos los estados"], ...situaciones.map((s) => [s, s])], filtro.estado)}</select><select data-filtro="orden" aria-label="Orden">${opciones([["ahorro", "Mayor ahorro"], ["tamano", "Más pesados"], ["nombre", "Nombre"]], filtro.orden)}</select></div><div class="bib"><div class="t tabla"><table><thead><tr><th><span class="op">Elegir</span></th><th>Juego</th><th class="op">Disco</th><th class="num">Tamaño</th><th class="num">Ahorro</th><th class="op">Estado</th><th></th></tr></thead><tbody id="filas"></tbody></table></div><aside class="t" id="detalle"></aside></div>`;
   },
 
@@ -245,7 +248,7 @@ function pintarFilas() {
   if (!buscar(elegido)) elegido = lista.length ? lista[0].id : null;
   cuerpo.innerHTML = lista.map((j) => {
     const hecho = j.estado === "si";
-    const libre = !hecho && j.estado !== "sin" && !enCola(j);
+    const libre = sePuedeComprimir(j);
     const clase = hecho ? "ok" : j.conviene ? "" : "s";
     const cifra = j.estado === "sin" ? "…" : `${hecho ? "" : "~"}${tamano(ahorro(j))}`;
     const final = hecho
@@ -402,7 +405,7 @@ const ACCIONES = {
     vista = "cola";
   },
   async marcados() {
-    const ids = [...marcados];
+    const ids = marcadosValidos();
     marcados = new Set();
     await comprimir(ids);
   },

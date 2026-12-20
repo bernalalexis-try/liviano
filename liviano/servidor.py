@@ -19,6 +19,7 @@ PAGINAS = {
 }
 TEMAS = {"oscuro", "claro", "negro"}
 SIN_VENTANA = 150
+SALTO = 30
 
 
 class Servidor(ThreadingHTTPServer):
@@ -42,8 +43,13 @@ class Servidor(ThreadingHTTPServer):
         self.vence = time.monotonic() + segundos
 
     def vigilar(self):
-        while time.monotonic() < self.vence or self.motor.ocupado:
+        ahora = time.monotonic()
+        while ahora < self.vence or self.motor.ocupado:
             time.sleep(1)
+            antes, ahora = ahora, time.monotonic()
+            # Un salto así es la PC que estuvo suspendida: la ventana puede seguir abierta.
+            if ahora - antes > SALTO:
+                self.sigue()
         self.shutdown()
 
     def handle_error(self, request, client_address):

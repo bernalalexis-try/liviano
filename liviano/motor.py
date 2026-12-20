@@ -10,6 +10,7 @@ from . import archivos, steam, windows
 CONVIENE = 10
 HILOS = 4
 MARGEN = 1 << 30
+CONTROL = 5
 
 
 class NoSePuede(Exception):
@@ -46,7 +47,6 @@ class Motor:
         self.cola = []
         self.por_analizar = []
         self.analizando = None
-        self.analizados = 0
         self.pausa = False
         self.version = 0
         self._aviso = threading.Condition(threading.RLock())
@@ -88,7 +88,6 @@ class Motor:
             # Un juego en la cola puede faltar si se desinstaló: la ventana todavía lo muestra.
             self.juegos = {t.juego.id: t.juego for t in self.cola} | hallados
             self.por_analizar = list(self.juegos)
-            self.analizados = 0
             self._cambio()
 
     def pedir(self, tipo, ids):
@@ -160,7 +159,6 @@ class Motor:
                     self.pausa = False
                 else:
                     self.analizando = None
-                    self.analizados += 1
                     if not self.por_analizar:
                         self.datos.anotar("Análisis terminado", f"{len(self.juegos)} juegos")
                 self._cambio()
@@ -178,11 +176,17 @@ class Motor:
         self.datos.guardar_juego(clave, resumen, porcentaje, comprimido)
         return resumen
 
-    def _revisar_permiso(self, juego):
+    def _en_uso(self, juego):
         if windows.esta_abierto(juego.carpeta):
-            raise NoSePuede("está abierto. Cerralo y probá de nuevo.")
+            return "está abierto. Cerralo y probá de nuevo."
         if steam.se_actualiza(juego):
-            raise NoSePuede("Steam lo está actualizando. Esperá a que termine.")
+            return "Steam lo está actualizando. Esperá a que termine."
+        return ""
+
+    def _revisar_permiso(self, juego):
+        motivo = self._en_uso(juego)
+        if motivo:
+            raise NoSePuede(motivo)
         if windows.sistema_de_archivos(juego.carpeta) != "NTFS":
             raise NoSePuede("el disco no usa NTFS.")
 
@@ -217,20 +221,22 @@ class Motor:
 
     def _recorrer(self, tarea, lista):
         omitidos = []
-        detenido = threading.Event()
+        detenido = ""
         control = [time.monotonic()]
 
         def hacer(archivo):
+            nonlocal detenido
             with self._aviso:
                 while self.pausa and not tarea.cancelada:
                     self._aviso.wait()
-                if tarea.cancelada or detenido.is_set():
+                if tarea.cancelada or detenido:
                     return
-                revisar = time.monotonic() - control[0] > 5
+                revisar = time.monotonic() - control[0] > CONTROL
                 if revisar:
                     control[0] = time.monotonic()
-            if revisar and windows.esta_abierto(tarea.juego.carpeta):
-                detenido.set()
+            motivo = self._en_uso(tarea.juego) if revisar else ""
+            if motivo:
+                detenido = motivo
                 return
             try:
                 if tarea.tipo == "descomprimir":
@@ -248,7 +254,7 @@ class Motor:
                 futuro.result()
         if omitidos:
             self.datos.omitir(self._clave(tarea.juego), omitidos)
-        return detenido.is_set()
+        return detenido
 
     def _contar(self, tarea, antes, despues, detenido):
         nombre = tarea.juego.nombre
@@ -263,7 +269,7 @@ class Motor:
         if tarea.cancelada:
             self.datos.anotar(f"{accion} cancelada", cambio)
         elif detenido:
-            self.datos.anotar(f"{accion} detenida", f"{cambio}. Se abrió el juego.", True)
+            self.datos.anotar(f"{accion} detenida", f"{cambio}. Motivo: {detenido}", True)
         else:
             self.datos.anotar(f"{accion} terminada", cambio)
 
@@ -326,9 +332,11 @@ class Motor:
         with self._aviso:
             juegos = list(self.juegos.values())
             progreso = self.progreso()
+            faltan = len(self.por_analizar) + bool(self.analizando)
             analisis = {
                 "nombre": self.analizando.nombre if self.analizando else "",
-                "hechos": self.analizados,
+                # Si se busca de nuevo durante un análisis, ese juego cuenta dos veces.
+                "hechos": max(0, len(juegos) - faltan),
                 "total": len(juegos),
                 "activo": bool(self.analizando or self.por_analizar),
             }
