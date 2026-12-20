@@ -185,6 +185,36 @@ class PruebaMotor(unittest.TestCase):
                 self.motor._procesar(tarea)
                 self.assertEqual(self.motor.estado()["juegos"][0]["estado"], "si")
 
+    def test_un_juego_reinstalado_no_queda_como_comprimido(self):
+        self.assertEqual(self.comprimir()["estado"], "si")
+        os.remove(os.path.join(self.carpeta, "datos.bin"))
+        self.crear_archivo(100_000)
+        self.motor.analizar(self.motor.juegos["1"])
+        juego = self.motor.estado()["juegos"][0]
+        self.assertEqual(juego["estado"], "no")
+        self.assertTrue(juego["conviene"])
+
+    def test_un_juego_actualizado_sigue_como_comprimido(self):
+        self.comprimir()
+        with open(os.path.join(self.carpeta, "nuevo.bin"), "wb") as archivo:
+            archivo.truncate(50_000)
+        self.motor.analizar(self.motor.juegos["1"])
+        juego = self.motor.estado()["juegos"][0]
+        self.assertEqual(juego["estado"], "si")
+        self.assertEqual(juego["nuevo"], 50_000)
+
+    def test_si_no_puede_estimar_guarda_el_resultado_y_reintenta(self):
+        self.comprimir()
+        juego = self.motor.juegos["1"]
+        sin_lugar = OSError(28, "No hay espacio")
+        with mock.patch.object(archivos, "estimar", side_effect=sin_lugar):
+            self.motor._procesar(Tarea(juego, "descomprimir"))
+        self.assertEqual(self.motor.estado()["juegos"][0]["estado"], "no")
+        eventos = [fila["evento"] for fila in self.datos.actividad(2)]
+        self.assertEqual(eventos, ["Descompresión terminada", "No se pudo estimar"])
+        self.motor.analizar(juego)
+        self.assertTrue(self.motor.estado()["juegos"][0]["conviene"])
+
     def test_cancelar_cuando_ya_termino_queda_como_terminada(self):
         real = self.motor.analizar
 
@@ -261,6 +291,11 @@ class PruebaEstimar(unittest.TestCase):
         fallar = mock.Mock(side_effect=OSError(28, "No hay espacio"))
         with mock.patch.object(windows, "comprimir", fallar), self.assertRaises(OSError):
             archivos.estimar(self.archivos, self.temporal)
+
+    def test_avisa_si_no_puede_leer_ningun_archivo(self):
+        perdido = replace(self.archivos[0], ruta=os.path.join(self.temporal, "no-existe.bin"))
+        with self.assertRaises(OSError):
+            archivos.estimar([perdido], self.temporal)
 
 
 class PruebaWindows(unittest.TestCase):

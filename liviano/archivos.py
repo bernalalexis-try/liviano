@@ -113,7 +113,8 @@ def estimar(archivos, temporal):
                 with open(archivos[indice].ruta, "rb") as origen:
                     origen.seek(lugar)
                     datos = origen.read(BLOQUE)
-            except OSError:
+            except OSError as error:
+                fallo = error
                 continue
             muestra = os.path.join(carpeta, str(numero))
             ocupa = len(datos)

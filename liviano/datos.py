@@ -78,12 +78,12 @@ class Datos:
         filas = self._hacer("SELECT * FROM juegos WHERE clave = ?", (clave,))
         return dict(filas[0]) if filas else None
 
-    def guardar_juego(self, clave, resumen, porcentaje, comprimido):
+    def guardar_juego(self, clave, resumen, porcentaje, firma, comprimido):
         self._hacer(
             "INSERT OR REPLACE INTO juegos VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 clave, resumen.total, resumen.disco, resumen.pendiente, resumen.cantidad,
-                porcentaje, resumen.firma, int(comprimido), time.time(),
+                porcentaje, firma, int(comprimido), time.time(),
             ),
         )
 

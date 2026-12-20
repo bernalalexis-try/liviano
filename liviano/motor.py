@@ -181,13 +181,23 @@ class Motor:
         clave = self._clave(juego)
         previo = self.datos.juego(clave)
         resumen = archivos.revisar(juego.carpeta, self.datos.omitidos(clave))
-        if previo and previo["firma"] == resumen.firma:
+        firma = resumen.firma
+        if previo and previo["firma"] == firma:
             porcentaje = previo["porcentaje"]
         else:
-            porcentaje = archivos.estimar(resumen.pendientes, self.temporal)
+            try:
+                porcentaje = archivos.estimar(resumen.pendientes, self.temporal)
+            except OSError as error:
+                if not previo:
+                    raise
+                # El tamaño nuevo se guarda igual. Sin firma, el próximo análisis vuelve a estimar.
+                porcentaje, firma = previo["porcentaje"], ""
+                self._anotar("No se pudo estimar", f"{juego.nombre}: {error}", True)
         if comprimido is None:
-            comprimido = bool(previo and previo["comprimido"])
-        self.datos.guardar_juego(clave, resumen, porcentaje, comprimido)
+            # Si se reinstaló, puede no quedar ningún archivo comprimido.
+            quedan = bool(resumen.comprimidos or not resumen.pendientes)
+            comprimido = bool(previo and previo["comprimido"] and quedan)
+        self.datos.guardar_juego(clave, resumen, porcentaje, firma, comprimido)
         return resumen
 
     def _en_uso(self, juego):
