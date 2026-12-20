@@ -31,6 +31,10 @@ class Tarea:
     pausada: bool = False
     errores: list = field(default_factory=list)
 
+    @property
+    def recorrida(self):
+        return self.terminados == self.cantidad
+
 
 def tamano(cantidad):
     if cantidad < 1 << 30:
@@ -163,7 +167,10 @@ class Motor:
             with self._aviso:
                 if tarea:
                     self.cola.remove(tarea)
-                    self.pausa = False
+                    # Si se pausó cuando este juego ya terminaba, la pausa vale para el próximo.
+                    self.pausa = self.pausa and bool(self.cola)
+                    if self.pausa:
+                        self.cola[0].pausada = True
                 else:
                     self.analizando = None
                     if not self.por_analizar:
@@ -218,8 +225,7 @@ class Motor:
         detenido = self._recorrer(tarea, sorted(lista, key=lambda a: -a.tamano))
         duracion = time.monotonic() - inicio
 
-        completa = not (tarea.cancelada or detenido or tarea.errores)
-        if completa:
+        if tarea.recorrida and not tarea.errores:
             comprimido = tarea.tipo == "comprimir"
         else:
             # Si no llegó a tocar ningún archivo, el juego queda como estaba.
@@ -277,12 +283,13 @@ class Motor:
                 f"{nombre}: {len(tarea.errores)}. Primer motivo: {tarea.errores[0].strerror}",
                 True,
             )
-        if tarea.cancelada:
-            self.datos.anotar(f"{accion} cancelada", cambio)
-        elif detenido:
-            self.datos.anotar(f"{accion} detenida", f"{cambio}. Motivo: {detenido}", True)
-        else:
+        # Si se canceló cuando ya no quedaban archivos, la tarea terminó igual.
+        if tarea.recorrida:
             self.datos.anotar(f"{accion} terminada", cambio)
+        elif tarea.cancelada:
+            self.datos.anotar(f"{accion} cancelada", cambio)
+        else:
+            self.datos.anotar(f"{accion} detenida", f"{cambio}. Motivo: {detenido}", True)
 
     def _ver_juego(self, juego):
         datos = self.datos.juego(self._clave(juego))

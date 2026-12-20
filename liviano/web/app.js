@@ -70,6 +70,7 @@ const recomendados = () =>
   estado.juegos.filter((j) => j.conviene && !enCola(j)).sort((a, b) => b.potencial - a.potencial);
 const comprimidos = () => estado.juegos.filter((j) => j.ahorrado > 0);
 const cambiados = () => estado.juegos.filter((j) => j.nuevo > 0);
+const porRecomprimir = () => cambiados().filter((j) => !enCola(j));
 
 function situacion(juego) {
   if (enCola(juego)) return "En la cola";
@@ -173,7 +174,7 @@ const PANTALLAS = {
     const filas = lista.map((j) =>
       `<tr><td>${nombre(j)}</td><td class="num">${tamano(j.nuevo)}</td><td class="num">${boton(`comprimir:${j.id}`, "Volver a comprimir", "", enCola(j))}</td></tr>`,
     ).join("");
-    return cabecera("Actualizaciones", "Juegos que cambiaron después de comprimirlos", boton("analizar", "Buscar cambios", "", estado.analisis.activo) + boton("cambiados", "Volver a comprimir todos", "p", !lista.length)) + analisis() +
+    return cabecera("Actualizaciones", "Juegos que cambiaron después de comprimirlos", boton("analizar", "Buscar cambios", "", estado.analisis.activo) + boton("cambiados", "Volver a comprimir todos", "p", !porRecomprimir().length)) + analisis() +
       (lista.length
         ? `${tabla('<th>Juego</th><th class="num">Sin comprimir</th><th></th>', filas)}<p class="s pie">Solo se procesan los archivos que cambiaron.</p>`
         : vacio("actualizar", "Todo al día", "Cuando un juego se actualiza, los archivos nuevos vuelven a ocupar lo normal. Los vas a ver acá para comprimirlos de nuevo."));
@@ -410,7 +411,7 @@ const ACCIONES = {
     marcados = new Set();
     await comprimir(ids);
   },
-  cambiados: () => comprimir(cambiados().map((j) => j.id)),
+  cambiados: () => comprimir(porRecomprimir().map((j) => j.id)),
   pausar: () => mandar("pausar"),
   cancelar: (id) => mandar("cancelar", { ids: [id] }),
   vaciar: () => mandar("vaciar"),

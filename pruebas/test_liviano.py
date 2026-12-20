@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -136,6 +137,39 @@ class PruebaMotor(unittest.TestCase):
                 tarea = Tarea(self.motor.juegos["1"], tipo, cancelada=True)
                 self.motor._procesar(tarea)
                 self.assertEqual(self.motor.estado()["juegos"][0]["estado"], "si")
+
+    def test_cancelar_cuando_ya_termino_queda_como_terminada(self):
+        real = self.motor.analizar
+
+        def analizar(*argumentos):
+            self.motor.cancelar("1")
+            return real(*argumentos)
+
+        with mock.patch.object(self.motor, "analizar", analizar):
+            juego = self.comprimir()
+        self.assertEqual(juego["estado"], "si")
+        self.assertEqual(self.datos.actividad()[0]["evento"], "Compresión terminada")
+
+    def test_la_pausa_sigue_en_el_proximo_juego(self):
+        otro = replace(self.motor.juegos["1"], id="2")
+        self.motor.juegos["2"] = otro
+        self.motor.por_analizar = []
+        self.motor.pedir("comprimir", ["1", "2"])
+        pausas = []
+
+        def procesar(tarea):
+            if tarea.juego is not otro:
+                self.motor.pausar()
+            pausas.append((self.motor.pausa, tarea.pausada))
+
+        with mock.patch.object(self.motor, "_procesar", procesar):
+            self.motor._hilo.start()
+            self.addCleanup(self.motor.terminar)
+            with self.motor._aviso:
+                listo = self.motor._aviso.wait_for(lambda: not self.motor.cola, 10)
+        self.assertTrue(listo)
+        self.assertEqual(pausas, [(True, True), (True, True)])
+        self.assertFalse(self.motor.pausa)
 
     def test_si_no_puede_anotar_sigue_con_la_cola(self):
         def fallar(*_):
