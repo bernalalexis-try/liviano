@@ -1,5 +1,7 @@
+import contextlib
 import os
 import shutil
+import sqlite3
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -139,6 +141,11 @@ class Motor:
             self._cambio()
             return None, self.analizando
 
+    def _anotar(self, evento, detalle, error=False):
+        # Con el disco lleno no se puede anotar, pero el hilo tiene que seguir con la cola.
+        with contextlib.suppress(sqlite3.Error):
+            self.datos.anotar(evento, detalle, error)
+
     def _trabajar(self):
         while True:
             tarea, juego = self._siguiente()
@@ -150,9 +157,9 @@ class Motor:
                 else:
                     self.analizar(juego)
             except NoSePuede as motivo:
-                self.datos.anotar("No se pudo", f"{juego.nombre}: {motivo}", True)
+                self._anotar("No se pudo", f"{juego.nombre}: {motivo}", True)
             except Exception as error:
-                self.datos.anotar("Error", f"{juego.nombre}: {error}", True)
+                self._anotar("Error", f"{juego.nombre}: {error}", True)
             with self._aviso:
                 if tarea:
                     self.cola.remove(tarea)
@@ -160,7 +167,7 @@ class Motor:
                 else:
                     self.analizando = None
                     if not self.por_analizar:
-                        self.datos.anotar("Análisis terminado", f"{len(self.juegos)} juegos")
+                        self._anotar("Análisis terminado", f"{len(self.juegos)} juegos")
                 self._cambio()
 
     def analizar(self, juego, comprimido=None):
@@ -212,7 +219,11 @@ class Motor:
         duracion = time.monotonic() - inicio
 
         completa = not (tarea.cancelada or detenido or tarea.errores)
-        comprimido = tarea.tipo == "comprimir" and completa
+        if completa:
+            comprimido = tarea.tipo == "comprimir"
+        else:
+            # Si no llegó a tocar ningún archivo, el juego queda como estaba.
+            comprimido = False if tarea.terminados else None
         despues = self.analizar(juego, comprimido)
         # Con pausas, la duración no sirve para calcular la velocidad.
         if comprimido and not tarea.pausada and tarea.total > 200 << 20:

@@ -3,6 +3,8 @@
 import os
 import shutil
 import socket
+import sqlite3
+import subprocess
 import sys
 import tempfile
 import threading
@@ -126,6 +128,44 @@ class PruebaMotor(unittest.TestCase):
         analisis = self.motor.estado()["analisis"]
         self.assertEqual(hechos, [0])
         self.assertEqual(analisis["hechos"], analisis["total"])
+
+    def test_cancelar_antes_de_empezar_no_cambia_el_estado(self):
+        self.assertEqual(self.comprimir()["estado"], "si")
+        for tipo in ("comprimir", "descomprimir"):
+            with self.subTest(tipo=tipo):
+                tarea = Tarea(self.motor.juegos["1"], tipo, cancelada=True)
+                self.motor._procesar(tarea)
+                self.assertEqual(self.motor.estado()["juegos"][0]["estado"], "si")
+
+    def test_si_no_puede_anotar_sigue_con_la_cola(self):
+        def fallar(*_):
+            raise sqlite3.OperationalError("database or disk is full")
+
+        self.motor.por_analizar = []
+        self.motor.pedir("comprimir", ["1"])
+        with mock.patch.object(self.datos, "guardar_juego", fallar), \
+                mock.patch.object(self.datos, "anotar", fallar):
+            self.motor._hilo.start()
+            self.addCleanup(self.motor.terminar)
+            with self.motor._aviso:
+                listo = self.motor._aviso.wait_for(lambda: not self.motor.cola, 10)
+        self.assertTrue(listo)
+        self.assertTrue(self.motor._hilo.is_alive())
+
+
+class PruebaWindows(unittest.TestCase):
+    def test_encuentra_un_juego_abierto_desde_un_enlace(self):
+        with tempfile.TemporaryDirectory() as base:
+            real = os.path.join(os.path.realpath(base), "real")
+            enlace = os.path.join(base, "enlace")
+            os.mkdir(real)
+            subprocess.run(
+                ["cmd", "/c", "mklink", "/J", enlace, real], check=True, capture_output=True
+            )
+            self.addCleanup(lambda: os.path.lexists(enlace) and os.rmdir(enlace))
+            programas = [os.path.join(real, "juego.exe")]
+            with mock.patch.object(windows, "programas_abiertos", lambda: programas):
+                self.assertTrue(windows.esta_abierto(enlace))
 
 
 class PruebaServidor(unittest.TestCase):

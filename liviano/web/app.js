@@ -337,11 +337,12 @@ const mandar = (accion, datos = {}) =>
   });
 
 async function actualizar() {
+  const primera = !estado;
   const anterior = estado?.actividad[0]?.id ?? 0;
   estado = await leer("/api/estado");
   progreso = estado;
   const ultimo = estado.actividad[0];
-  if (anterior && ultimo && ultimo.id > anterior && !ultimo.evento.startsWith("Análisis")) {
+  if (!primera && ultimo && ultimo.id > anterior && !ultimo.evento.startsWith("Análisis")) {
     avisar(`${ultimo.evento}. ${ultimo.detalle}`);
   }
   pintar();

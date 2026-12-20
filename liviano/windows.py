@@ -125,5 +125,6 @@ def programas_abiertos():
 
 
 def esta_abierto(carpeta):
-    base = os.path.abspath(carpeta).casefold() + "\\"
+    # Windows informa la ruta real del programa, aunque la biblioteca sea un enlace.
+    base = os.path.realpath(carpeta).casefold() + "\\"
     return any(ruta.casefold().startswith(base) for ruta in programas_abiertos())
