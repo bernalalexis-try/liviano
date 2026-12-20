@@ -211,18 +211,23 @@ class Motor:
         libre = shutil.disk_usage(juego.carpeta).free
         if tarea.tipo == "comprimir":
             lista = antes.pendientes
-            necesario = max((a.tamano for a in lista), default=0)
+            crece = 0
         else:
             lista = antes.comprimidos
-            necesario = antes.total - antes.disco + MARGEN
+            crece = antes.total - antes.disco + MARGEN
+        # Hasta terminar un archivo, Windows guarda a la vez la versión vieja y la nueva.
+        copias = sorted((a.disco for a in lista), reverse=True)
+        necesario = crece + sum(copias[:1])
         if lista and libre < necesario:
             raise NoSePuede(f"hacen falta {tamano(necesario)} libres y hay {tamano(libre)}.")
+        # Con poco lugar va de a un archivo, para no llenar el disco con varias copias.
+        hilos = HILOS if libre >= crece + sum(copias[:HILOS]) else 1
         tarea.total = sum(a.tamano for a in lista)
         tarea.cantidad = len(lista)
         self._cambio()
 
         inicio = time.monotonic()
-        detenido = self._recorrer(tarea, sorted(lista, key=lambda a: -a.tamano))
+        detenido = self._recorrer(tarea, sorted(lista, key=lambda a: -a.tamano), hilos)
         duracion = time.monotonic() - inicio
 
         if tarea.recorrida and not tarea.errores:
@@ -236,7 +241,7 @@ class Motor:
             self.datos.ajustar("velocidad", round(tarea.total / duracion))
         self._contar(tarea, antes, despues, detenido)
 
-    def _recorrer(self, tarea, lista):
+    def _recorrer(self, tarea, lista, hilos):
         omitidos = []
         detenido = ""
         control = [time.monotonic()]
@@ -266,7 +271,7 @@ class Motor:
                 tarea.hecho += archivo.tamano
                 tarea.terminados += 1
 
-        with ThreadPoolExecutor(HILOS) as grupo:
+        with ThreadPoolExecutor(hilos) as grupo:
             for futuro in as_completed([grupo.submit(hacer, archivo) for archivo in lista]):
                 futuro.result()
         if omitidos:

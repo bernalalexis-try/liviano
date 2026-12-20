@@ -1,4 +1,4 @@
-from liviano.inicio import principal
+from liviano.inicio import abrir
 
 if __name__ == "__main__":
-    principal()
+    abrir()

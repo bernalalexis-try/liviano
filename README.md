@@ -42,7 +42,7 @@ Los archivos nuevos vuelven a ocupar lo normal. Los encontrás en **Actualizacio
 
 ### ¿Se puede volver atrás?
 
-Sí, en **Descomprimir**. Necesitás tener libre el espacio que habías recuperado.
+Sí, en **Descomprimir**. Necesitás tener libre el espacio que habías recuperado y un poco más, porque Windows copia cada archivo antes de reemplazarlo.
 
 ## Por dentro
 

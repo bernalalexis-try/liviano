@@ -225,7 +225,7 @@ const PANTALLAS = {
   },
 
   ayuda: () =>
-    `${cabecera("Cómo funciona", "Lo básico en un minuto")}<div class="t texto"><h2>¿Qué hace?</h2><p>Usa la compresión que ya trae Windows. Los archivos quedan en la misma carpeta y con el mismo nombre, pero ocupan menos.</p><h2>¿Tengo que descomprimir para jugar?</h2><p>No. Windows descomprime en la memoria solo la parte que el juego pide.</p><h2>¿Por qué algunos juegos no convienen?</h2><p>Porque sus archivos ya vienen comprimidos. Si el ahorro estimado es menor al 10%, no los recomendamos.</p><h2>¿Qué pasa si cierro la ventana?</h2><p>Si hay juegos en la cola, Liviano sigue hasta terminarlos. Si volvés a abrirlo, vas a ver el avance.</p><h2>¿Se puede volver atrás?</h2><p>Sí, en Descomprimir. Necesitás tener libre el espacio que habías recuperado.</p></div>`,
+    `${cabecera("Cómo funciona", "Lo básico en un minuto")}<div class="t texto"><h2>¿Qué hace?</h2><p>Usa la compresión que ya trae Windows. Los archivos quedan en la misma carpeta y con el mismo nombre, pero ocupan menos.</p><h2>¿Tengo que descomprimir para jugar?</h2><p>No. Windows descomprime en la memoria solo la parte que el juego pide.</p><h2>¿Por qué algunos juegos no convienen?</h2><p>Porque sus archivos ya vienen comprimidos. Si el ahorro estimado es menor al 10%, no los recomendamos.</p><h2>¿Qué pasa si cierro la ventana?</h2><p>Si hay juegos en la cola, Liviano sigue hasta terminarlos. Si volvés a abrirlo, vas a ver el avance.</p><h2>¿Se puede volver atrás?</h2><p>Sí, en Descomprimir. Necesitás tener libre el espacio que habías recuperado y un poco más, porque Windows copia cada archivo antes de reemplazarlo.</p></div>`,
 
   ajustes() {
     const temas = [["oscuro", "Oscuro"], ["claro", "Claro"], ["negro", "Negro puro"]];

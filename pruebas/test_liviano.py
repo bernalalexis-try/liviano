@@ -1,5 +1,6 @@
 """Pruebas rápidas, sin abrir la ventana: python -m unittest discover pruebas"""
 
+import io
 import os
 import shutil
 import socket
@@ -80,6 +81,33 @@ class PruebaMotor(unittest.TestCase):
             self.assertIsNone(self.datos.ajuste("velocidad", None))
             self.comprimir()
             self.assertIsNotNone(self.datos.ajuste("velocidad", None))
+
+    def con_espacio(self, libre):
+        uso = mock.Mock(total=1 << 40, free=libre)
+        return mock.patch.object(motor.shutil, "disk_usage", lambda _: uso)
+
+    def test_con_poco_espacio_comprime_de_a_un_archivo(self):
+        for numero in range(5):
+            with open(os.path.join(self.carpeta, f"{numero}.bin"), "wb") as archivo:
+                archivo.truncate(100_000)
+        for libre, hilos in ((400_000, motor.HILOS), (399_999, 1), (100_000, 1)):
+            with self.subTest(libre=libre), self.con_espacio(libre), \
+                    mock.patch.object(self.motor, "_recorrer", return_value="") as recorrer:
+                self.motor._procesar(Tarea(self.motor.juegos["1"], "comprimir"))
+                self.assertEqual(recorrer.call_args.args[2], hilos)
+        with self.con_espacio(99_999), self.assertRaises(motor.NoSePuede):
+            self.comprimir()
+
+    def test_al_descomprimir_cuenta_la_copia_del_archivo(self):
+        self.comprimir()
+        juego = self.motor.juegos["1"]
+        resumen = archivos.revisar(juego.carpeta)
+        necesario = resumen.total - resumen.disco + motor.MARGEN + resumen.comprimidos[0].disco
+        with self.con_espacio(necesario - 1), self.assertRaises(motor.NoSePuede):
+            self.motor._procesar(Tarea(juego, "descomprimir"))
+        with self.con_espacio(necesario):
+            self.motor._procesar(Tarea(juego, "descomprimir"))
+        self.assertEqual(self.motor.estado()["juegos"][0]["estado"], "no")
 
     def test_un_juego_en_la_cola_no_desaparece_al_buscar(self):
         self.motor.pedir("comprimir", ["1"])
@@ -304,6 +332,17 @@ class PruebaInicio(unittest.TestCase):
                     mock.patch.object(inicio, "abrir_ventana") as abrir:
                 inicio.principal()
         self.assertEqual(abrir.call_args.args[2], "claro")
+
+    def test_muestra_el_error_si_no_puede_abrir(self):
+        for extra, carteles in (([], 1), (["--sin-ventana"], 0)):
+            with self.subTest(extra=extra), tempfile.TemporaryDirectory() as base, \
+                    mock.patch.object(sys, "argv", ["liviano", "--datos", base, *extra]), \
+                    mock.patch.object(sys, "stderr", io.StringIO()), \
+                    mock.patch.object(inicio, "Datos", side_effect=sqlite3.DatabaseError("dañada")), \
+                    mock.patch.object(windows, "mostrar_error") as mostrar, \
+                    self.assertRaises(SystemExit):
+                inicio.abrir()
+            self.assertEqual(mostrar.call_count, carteles)
 
     def test_cierra_bien_si_falta_la_marca(self):
         with tempfile.TemporaryDirectory() as base:

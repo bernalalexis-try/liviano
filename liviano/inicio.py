@@ -4,12 +4,14 @@ import http.client
 import os
 import shutil
 import subprocess
+import sys
 import threading
+import traceback
 import urllib.error
 import urllib.request
 import webbrowser
 
-from . import steam
+from . import steam, windows
 from .datos import Datos
 from .motor import Motor
 from .servidor import Servidor, atender
@@ -115,3 +117,14 @@ def principal():
         with contextlib.suppress(FileNotFoundError):
             if leer_marca(marca) == servidor.direccion:
                 os.remove(marca)
+
+
+def abrir():
+    try:
+        principal()
+    except Exception as error:
+        traceback.print_exc()
+        # Liviano corre sin consola: sin este cartel, se cerraría sin decir nada.
+        if "--sin-ventana" not in sys.argv:
+            windows.mostrar_error(f"Liviano se cerró por un error.\n\n{error}")
+        sys.exit(1)
