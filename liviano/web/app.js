@@ -118,7 +118,7 @@ function analisis() {
 
 const espacio = () =>
   estado.discos.map((d) =>
-    `<div class="disco"><p><b>${d.disco}</b><span class="s">${tamano(d.libre)} libres de ${tamano(d.total)}</span></p><div class="pista"><div style="width:${100 * (1 - d.libre / d.total)}%"></div></div></div>`,
+    `<div class="disco"><p><b>${limpio(d.disco)}</b><span class="s">${tamano(d.libre)} libres de ${tamano(d.total)}</span></p><div class="pista"><div style="width:${100 * (1 - d.libre / d.total)}%"></div></div></div>`,
   ).join("");
 
 function enCurso() {
@@ -255,7 +255,7 @@ function pintarFilas() {
     const final = hecho
       ? `<span class="ok">${icono("listo")}</span>`
       : `<button class="red" data-accion="comprimir:${j.id}" aria-label="Comprimir ${limpio(j.nombre)}" title="Comprimir" ${libre ? "" : "disabled"}>${icono("apretar")}</button>`;
-    return `<tr class="${j.id === elegido ? "sel" : ""}"><td><input type="checkbox" data-marca="${j.id}" aria-label="Elegir ${limpio(j.nombre)}" ${marcados.has(j.id) && libre ? "checked" : ""} ${libre ? "" : "disabled"}></td><td><button class="juego" data-accion="ver:${j.id}">${tapa(j)}${limpio(j.nombre)}</button></td><td class="op">${j.disco}</td><td class="num">${j.tamano ? tamano(j.tamano) : "…"}</td><td class="num"><span class="${hecho ? "ok" : ""}">${cifra}</span><br><span class="s">${j.estado === "sin" ? "" : porcentaje(ahorro(j), j.tamano)}</span></td><td class="op ${clase}">${situacion(j)}</td><td class="num">${final}</td></tr>`;
+    return `<tr class="${j.id === elegido ? "sel" : ""}"><td><input type="checkbox" data-marca="${j.id}" aria-label="Elegir ${limpio(j.nombre)}" ${marcados.has(j.id) && libre ? "checked" : ""} ${libre ? "" : "disabled"}></td><td><button class="juego" data-accion="ver:${j.id}">${tapa(j)}${limpio(j.nombre)}</button></td><td class="op">${limpio(j.disco)}</td><td class="num">${j.tamano ? tamano(j.tamano) : "…"}</td><td class="num"><span class="${hecho ? "ok" : ""}">${cifra}</span><br><span class="s">${j.estado === "sin" ? "" : porcentaje(ahorro(j), j.tamano)}</span></td><td class="op ${clase}">${situacion(j)}</td><td class="num">${final}</td></tr>`;
   }).join("") || '<tr><td colspan="7"><p class="s nada">Ningún juego coincide con la búsqueda.</p></td></tr>';
   pintarDetalle();
 }

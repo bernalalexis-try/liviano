@@ -16,7 +16,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from liviano import archivos, inicio, motor, servidor, windows
+from liviano import archivos, inicio, motor, servidor, steam, windows
 from liviano.datos import BaseDanada, Datos
 from liviano.motor import Motor, Tarea
 
@@ -371,6 +371,18 @@ class PruebaWindows(unittest.TestCase):
             programas = [os.path.join(real, "juego.exe")]
             with mock.patch.object(windows, "programas_abiertos", lambda: programas):
                 self.assertTrue(windows.esta_abierto(enlace))
+
+
+class PruebaSteam(unittest.TestCase):
+    def test_un_manifiesto_con_numeros_raros_no_rompe(self):
+        # "²" cuenta como dígito para isdigit(), pero int() no lo puede leer.
+        with tempfile.TemporaryDirectory() as base:
+            manifiesto = os.path.join(base, "appmanifest_10.acf")
+            with open(manifiesto, "w", encoding="utf-8") as archivo:
+                archivo.write('"AppState"\n{\n\t"StateFlags"\t\t"²"\n}\n')
+            juego = steam.Juego("10", "Juego", base, base, manifiesto)
+            self.assertFalse(steam.se_actualiza(juego))
+            self.assertIsNone(steam.tapa(base, "²"))
 
 
 class PruebaServidor(unittest.TestCase):

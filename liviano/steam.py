@@ -67,7 +67,7 @@ def juegos(rutas):
                 continue
             codigo = _valor(texto, "appid")
             instalado = _valor(texto, "installdir")
-            if not codigo.isdigit() or codigo in SIN_JUEGO:
+            if not codigo.isdecimal() or codigo in SIN_JUEGO:
                 continue
             if not instalado or instalado in (".", "..") or re.search(r"[\\/:]", instalado):
                 continue
@@ -83,11 +83,11 @@ def se_actualiza(juego):
         estado = _valor(_leer(juego.manifiesto), "StateFlags")
     except OSError:
         return False
-    return estado.isdigit() and bool(int(estado) & ACTUALIZANDO)
+    return estado.isdecimal() and bool(int(estado) & ACTUALIZANDO)
 
 
 def tapa(steam, codigo):
-    if not steam or not codigo.isdigit():
+    if not steam or not codigo.isdecimal():
         return None
     base = glob.escape(os.path.join(steam, "appcache", "librarycache", codigo))
     for nombre in TAPAS:
