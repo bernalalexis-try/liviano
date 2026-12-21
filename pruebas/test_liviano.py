@@ -1,6 +1,7 @@
 """Pruebas rápidas, sin abrir la ventana: python -m unittest discover pruebas"""
 
 import io
+import itertools
 import os
 import shutil
 import socket
@@ -40,6 +41,11 @@ class PruebaMotor(unittest.TestCase):
     def crear_archivo(self, tamano):
         with open(os.path.join(self.carpeta, "datos.bin"), "wb") as archivo:
             archivo.truncate(tamano)
+
+    def llenar(self, cantidad):
+        for numero in range(cantidad):
+            with open(os.path.join(self.carpeta, f"{numero}.bin"), "wb") as archivo:
+                archivo.truncate(100_000)
 
     def comprimir(self, pausar=False):
         tarea = Tarea(self.motor.juegos["1"], "comprimir")
@@ -137,9 +143,7 @@ class PruebaMotor(unittest.TestCase):
         self.assertIn(estado["cola"][0]["id"], ids)
 
     def test_se_detiene_si_steam_empieza_a_actualizar(self):
-        for numero in range(20):
-            with open(os.path.join(self.carpeta, f"{numero}.bin"), "wb") as archivo:
-                archivo.truncate(100_000)
+        self.llenar(20)
         hechos = []
 
         def comprimir(ruta):
@@ -154,6 +158,51 @@ class PruebaMotor(unittest.TestCase):
         self.assertLess(len(hechos), 20)
         self.assertEqual(juego["estado"], "no")
         self.assertIn("Steam", self.datos.actividad()[0]["detalle"])
+
+    def test_se_detiene_si_no_puede_ver_los_programas_abiertos(self):
+        self.llenar(20)
+        procesados = []
+
+        def comprimir(ruta):
+            if ruta.startswith(windows.larga(self.carpeta)):
+                procesados.append(ruta)
+            return True
+
+        # La primera revisión, antes de empezar, sale bien. Las demás fallan.
+        revisiones = mock.Mock(side_effect=[False] + [OSError(5, "Acceso denegado")] * 50)
+        with mock.patch.object(motor, "CONTROL", -1), \
+                mock.patch.object(windows, "comprimir", comprimir), \
+                mock.patch.object(windows, "esta_abierto", revisiones):
+            self.comprimir()
+        self.assertEqual(procesados, [])
+        ultima = self.datos.actividad()[0]
+        self.assertEqual(ultima["evento"], "Compresión detenida")
+        self.assertIn("Acceso denegado", ultima["detalle"])
+
+    def test_ningun_hilo_sigue_mientras_otro_revisa_si_esta_abierto(self):
+        self.llenar(20)
+        procesados = []
+        revisiones = []
+
+        def comprimir(ruta):
+            if ruta.startswith(windows.larga(self.carpeta)):
+                procesados.append(ruta)
+            return True
+
+        def esta_abierto(_):
+            revisiones.append(1)
+            if len(revisiones) == 1:
+                return False
+            time.sleep(0.2)
+            return True
+
+        # El reloj salta después de las dos primeras lecturas, como al volver de una pausa larga.
+        horas = itertools.chain([0, 0], itertools.repeat(100))
+        with mock.patch.object(motor, "time", mock.Mock(monotonic=lambda: next(horas))), \
+                mock.patch.object(windows, "comprimir", comprimir), \
+                mock.patch.object(windows, "esta_abierto", esta_abierto):
+            self.comprimir()
+        self.assertEqual(procesados, [])
 
     def test_buscar_durante_el_analisis_no_cuenta_de_mas(self):
         real = self.motor.analizar

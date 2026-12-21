@@ -256,21 +256,29 @@ class Motor:
     def _recorrer(self, tarea, lista, hilos):
         omitidos = []
         detenido = ""
-        control = [time.monotonic()]
+        control = time.monotonic()
+        candado = threading.Lock()
+
+        def controlar():
+            nonlocal detenido, control
+            # Los demás hilos esperan el resultado: si no, seguirían con el juego recién abierto.
+            with candado:
+                if detenido or time.monotonic() - control <= CONTROL:
+                    return
+                try:
+                    detenido = self._en_uso(tarea.juego)
+                except OSError as error:
+                    detenido = f"no se pudo revisar si está abierto ({error.strerror})."
+                control = time.monotonic()
 
         def hacer(archivo):
-            nonlocal detenido
             with self._aviso:
                 while self.pausa and not tarea.cancelada:
                     self._aviso.wait()
-                if tarea.cancelada or detenido:
+                if tarea.cancelada:
                     return
-                revisar = time.monotonic() - control[0] > CONTROL
-                if revisar:
-                    control[0] = time.monotonic()
-            motivo = self._en_uso(tarea.juego) if revisar else ""
-            if motivo:
-                detenido = motivo
+            controlar()
+            if detenido:
                 return
             try:
                 # Se pide por archivo: así, en pausa, la PC se puede suspender.
