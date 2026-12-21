@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS ajustes (
 
 
 DANADA = {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB}
+GUARDADOS = 1000
 
 
 class BaseDanada(Exception):
@@ -101,10 +102,13 @@ class Datos:
             )
 
     def anotar(self, evento, detalle, error=False):
-        self._hacer(
-            "INSERT INTO actividad (cuando, evento, detalle, error) VALUES (?, ?, ?, ?)",
-            (time.time(), evento, detalle, int(error)),
-        )
+        with self._candado, self._db:
+            nuevo = self._db.execute(
+                "INSERT INTO actividad (cuando, evento, detalle, error) VALUES (?, ?, ?, ?)",
+                (time.time(), evento, detalle, int(error)),
+            ).lastrowid
+            # Solo se muestran las últimas: sin esto, la base crece para siempre.
+            self._db.execute("DELETE FROM actividad WHERE id <= ?", (nuevo - GUARDADOS,))
 
     def actividad(self, cantidad=100):
         filas = self._hacer("SELECT * FROM actividad ORDER BY id DESC LIMIT ?", (cantidad,))

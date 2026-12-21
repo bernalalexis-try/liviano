@@ -113,7 +113,8 @@ def principal():
         return
     direccion = ya_abierto(marca)
     if direccion:
-        abrir_ventana(direccion, perfil, datos.ajuste("tema", "oscuro"))
+        if not elegido.sin_ventana:
+            abrir_ventana(direccion, perfil, datos.ajuste("tema", "oscuro"))
         datos.cerrar()
         return
 

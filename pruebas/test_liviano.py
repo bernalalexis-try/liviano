@@ -526,6 +526,25 @@ class PruebaInicio(unittest.TestCase):
                 inicio.principal()
         self.assertEqual(abrir.call_args.args[2], "claro")
 
+    def test_sin_ventana_no_abre_la_del_que_ya_esta_abierto(self):
+        with tempfile.TemporaryDirectory() as base:
+            argumentos = ["liviano", "--sin-ventana", "--datos", base]
+            with mock.patch.object(sys, "argv", argumentos), \
+                    mock.patch.object(inicio, "ya_abierto", lambda _: "http://127.0.0.1/"), \
+                    mock.patch.object(inicio, "abrir_ventana") as abrir:
+                inicio.principal()
+        abrir.assert_not_called()
+
+    def test_la_actividad_no_crece_para_siempre(self):
+        with tempfile.TemporaryDirectory() as base, \
+                mock.patch("liviano.datos.GUARDADOS", 5):
+            datos = Datos(os.path.join(base, "liviano.db"))
+            for numero in range(12):
+                datos.anotar("Prueba", str(numero))
+            detalles = [fila["detalle"] for fila in datos.actividad()]
+            datos.cerrar()
+        self.assertEqual(detalles, ["11", "10", "9", "8", "7"])
+
     def test_muestra_el_error_si_no_puede_abrir(self):
         for extra, carteles in (([], 1), (["--sin-ventana"], 0)):
             with self.subTest(extra=extra), tempfile.TemporaryDirectory() as base, \
