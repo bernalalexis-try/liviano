@@ -50,6 +50,10 @@ _k.GetVolumeInformationW.argtypes = [
     wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD, wintypes.LPVOID,
     wintypes.LPVOID, wintypes.LPVOID, wintypes.LPWSTR, wintypes.DWORD,
 ]
+_p.EnumProcesses.argtypes = [
+    ctypes.POINTER(wintypes.DWORD), wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+]
+_p.EnumProcesses.restype = wintypes.BOOL
 _k.SetThreadExecutionState.argtypes = [wintypes.DWORD]
 _k.SetThreadExecutionState.restype = wintypes.DWORD
 _u.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
@@ -137,19 +141,29 @@ def sistema_de_archivos(ruta):
 
 
 def programas_abiertos():
-    lista = (wintypes.DWORD * 8192)()
-    usado = wintypes.DWORD()
-    _p.EnumProcesses(lista, ctypes.sizeof(lista), ctypes.byref(usado))
+    cantidad = 8192
+    while True:
+        lista = (wintypes.DWORD * cantidad)()
+        usado = wintypes.DWORD()
+        # Sin la lista no se sabe si el juego está abierto: mejor frenar que comprimirlo igual.
+        if not _p.EnumProcesses(lista, ctypes.sizeof(lista), ctypes.byref(usado)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        # Si la llenó entera, puede haber quedado afuera algún programa.
+        if usado.value < ctypes.sizeof(lista):
+            break
+        cantidad *= 2
     rutas = []
     for pid in lista[: usado.value // ctypes.sizeof(wintypes.DWORD)]:
         proceso = _k.OpenProcess(0x1000, False, pid)
         if not proceso:
             continue
-        texto = ctypes.create_unicode_buffer(32768)
-        largo = wintypes.DWORD(32768)
-        if _k.QueryFullProcessImageNameW(proceso, 0, texto, ctypes.byref(largo)):
-            rutas.append(texto.value)
-        _k.CloseHandle(proceso)
+        try:
+            texto = ctypes.create_unicode_buffer(32768)
+            largo = wintypes.DWORD(32768)
+            if _k.QueryFullProcessImageNameW(proceso, 0, texto, ctypes.byref(largo)):
+                rutas.append(texto.value)
+        finally:
+            _k.CloseHandle(proceso)
     return rutas
 
 

@@ -372,6 +372,27 @@ class PruebaWindows(unittest.TestCase):
             with mock.patch.object(windows, "programas_abiertos", lambda: programas):
                 self.assertTrue(windows.esta_abierto(enlace))
 
+    def test_sin_la_lista_de_programas_no_dice_que_esta_cerrado(self):
+        with mock.patch.object(windows._p, "EnumProcesses", lambda *_: False), \
+                self.assertRaises(OSError):
+            windows.programas_abiertos()
+
+    def test_si_la_lista_se_llena_pide_una_mas_grande(self):
+        real = windows._p.EnumProcesses
+        tamanos = []
+
+        def llenar_la_primera(lista, tamano, usado):
+            tamanos.append(tamano)
+            if len(tamanos) == 1:
+                usado._obj.value = tamano
+                return True
+            return real(lista, tamano, usado)
+
+        with mock.patch.object(windows._p, "EnumProcesses", llenar_la_primera):
+            rutas = windows.programas_abiertos()
+        self.assertEqual(tamanos[1], 2 * tamanos[0])
+        self.assertIn(os.path.normcase(sys.executable), map(os.path.normcase, rutas))
+
 
 class PruebaSteam(unittest.TestCase):
     def test_un_manifiesto_con_numeros_raros_no_rompe(self):
