@@ -46,7 +46,10 @@ def opciones_de_ventana(direccion, perfil, tema):
 
 def abrir_ventana(direccion, perfil, tema):
     for ruta in map(os.path.expandvars, NAVEGADORES):
-        if os.path.isfile(ruta):
+        if not os.path.isfile(ruta):
+            continue
+        # Puede estar instalado pero bloqueado: se prueba con el que sigue.
+        with contextlib.suppress(OSError):
             return subprocess.Popen([ruta, *opciones_de_ventana(direccion, perfil, tema)])
     webbrowser.open(direccion)
     return None

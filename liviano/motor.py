@@ -242,7 +242,7 @@ class Motor:
 
         if tarea.recorrida and not tarea.errores:
             comprimido = tarea.tipo == "comprimir"
-        elif tarea.tipo == "descomprimir" and tarea.terminados:
+        elif tarea.tipo == "descomprimir" and tarea.terminados > len(tarea.errores):
             comprimido = False
         else:
             # Queda como estaba: si ya figuraba comprimido, lo que falta sigue en Actualizaciones.

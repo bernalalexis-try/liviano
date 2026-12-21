@@ -284,6 +284,13 @@ class PruebaMotor(unittest.TestCase):
             self.motor._procesar(Tarea(self.motor.juegos["1"], "descomprimir"))
         self.assertEqual(self.motor.estado()["juegos"][0]["estado"], "parte")
 
+    def test_si_no_descomprime_ningun_archivo_sigue_como_comprimido(self):
+        self.comprimir()
+        trabado = PermissionError(13, "Acceso denegado")
+        with mock.patch.object(windows, "descomprimir", side_effect=trabado):
+            self.motor._procesar(Tarea(self.motor.juegos["1"], "descomprimir"))
+        self.assertEqual(self.motor.estado()["juegos"][0]["estado"], "si")
+
     def test_si_no_puede_estimar_guarda_el_resultado_y_reintenta(self):
         self.comprimir()
         juego = self.motor.juegos["1"]
@@ -596,6 +603,19 @@ class PruebaInicio(unittest.TestCase):
                     mock.patch.object(inicio, "atender", atender):
                 inicio.principal()
             self.assertTrue(os.path.exists(marca))
+
+    def test_si_un_navegador_no_abre_prueba_con_el_siguiente(self):
+        bloqueado = PermissionError(13, "Acceso denegado")
+        ventana = mock.Mock()
+        with mock.patch.object(inicio, "NAVEGADORES", (sys.executable, sys.executable)), \
+                mock.patch.object(inicio.webbrowser, "open") as comun, \
+                mock.patch.object(inicio.subprocess, "Popen") as abrir:
+            abrir.side_effect = [bloqueado, ventana]
+            self.assertIs(inicio.abrir_ventana("direccion", "perfil", "oscuro"), ventana)
+            comun.assert_not_called()
+            abrir.side_effect = bloqueado
+            self.assertIsNone(inicio.abrir_ventana("direccion", "perfil", "oscuro"))
+            comun.assert_called_once_with("direccion")
 
     def test_al_volver_a_abrir_respeta_el_tema(self):
         with tempfile.TemporaryDirectory() as base:
