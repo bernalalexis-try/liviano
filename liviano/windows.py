@@ -134,7 +134,8 @@ def en_disco(ruta):
 
 def sistema_de_archivos(ruta):
     nombre = ctypes.create_unicode_buffer(32)
-    raiz = os.path.splitdrive(os.path.abspath(ruta))[0] + "\\"
+    # La biblioteca puede ser un enlace a otro disco: importa dónde están los archivos.
+    raiz = os.path.splitdrive(os.path.realpath(ruta))[0] + "\\"
     if not _k.GetVolumeInformationW(raiz, None, 0, None, None, None, nombre, 32):
         return ""
     return nombre.value

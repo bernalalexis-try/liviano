@@ -256,7 +256,8 @@ class Motor:
     def _recorrer(self, tarea, lista, hilos):
         omitidos = []
         detenido = ""
-        control = time.monotonic()
+        # El primer control es al empezar: revisar los archivos puede haber tardado bastante.
+        control = float("-inf")
         candado = threading.Lock()
 
         def controlar():

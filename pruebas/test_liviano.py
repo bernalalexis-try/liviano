@@ -159,6 +159,14 @@ class PruebaMotor(unittest.TestCase):
         self.assertEqual(juego["estado"], "no")
         self.assertIn("Steam", self.datos.actividad()[0]["detalle"])
 
+    def test_no_empieza_si_el_juego_se_abre_mientras_revisa_los_archivos(self):
+        # La primera respuesta es el permiso; la segunda, cuando va a empezar.
+        abierto = mock.Mock(side_effect=itertools.chain([False], itertools.repeat(True)))
+        with mock.patch.object(windows, "esta_abierto", abierto):
+            juego = self.comprimir()
+        self.assertEqual(juego["ahorrado"], 0)
+        self.assertEqual(self.datos.actividad()[0]["evento"], "Compresión detenida")
+
     def test_se_detiene_si_no_puede_ver_los_programas_abiertos(self):
         self.llenar(20)
         procesados = []
@@ -427,6 +435,18 @@ class PruebaWindows(unittest.TestCase):
             programas = [os.path.join(real, "juego.exe")]
             with mock.patch.object(windows, "programas_abiertos", lambda: programas):
                 self.assertTrue(windows.esta_abierto(enlace))
+
+    def test_mira_el_disco_real_de_un_enlace(self):
+        pedidos = []
+
+        def anotar(raiz, *_):
+            pedidos.append(raiz)
+            return False
+
+        with mock.patch.object(windows.os.path, "realpath", lambda _: r"X:\Juegos\Prueba"), \
+                mock.patch.object(windows._k, "GetVolumeInformationW", anotar):
+            windows.sistema_de_archivos(r"C:\enlace\Prueba")
+        self.assertEqual(pedidos, ["X:\\"])
 
     def test_sin_la_lista_de_programas_no_dice_que_esta_cerrado(self):
         with mock.patch.object(windows._p, "EnumProcesses", lambda *_: False), \
