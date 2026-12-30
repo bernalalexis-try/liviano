@@ -49,6 +49,7 @@ class Motor:
         self.steam = carpeta_steam
         self.extras = list(extras)
         self.juegos = {}
+        self.sin_ntfs = set()
         self.rutas = []
         self.cola = []
         self.por_analizar = []
@@ -89,8 +90,14 @@ class Motor:
     def buscar(self):
         rutas = steam.bibliotecas(self.steam) + self.extras
         hallados = {juego.id: juego for juego in steam.juegos(rutas)}
+        # Si Windows no dice el formato, no se descarta: se vuelve a mirar antes de comprimir.
+        sin_ntfs = {
+            juego.id for juego in hallados.values()
+            if windows.sistema_de_archivos(juego.carpeta) not in ("NTFS", "")
+        }
         with self._aviso:
             self.rutas = rutas
+            self.sin_ntfs = sin_ntfs
             # Un juego en la cola puede faltar si se desinstaló: la ventana todavía lo muestra.
             self.juegos = {t.juego.id: t.juego for t in self.cola} | hallados
             self.por_analizar = list(self.juegos)
@@ -319,13 +326,14 @@ class Motor:
         else:
             self.datos.anotar(f"{accion} detenida", f"{cambio}. Motivo: {detenido}", True)
 
-    def _ver_juego(self, juego):
-        datos = self.datos.juego(self._clave(juego))
+    def _ver_juego(self, juego, datos):
+        apto = juego.id not in self.sin_ntfs
         base = {
             "id": juego.id,
             "nombre": juego.nombre,
             "disco": os.path.splitdrive(juego.carpeta)[0].upper(),
             "biblioteca": juego.biblioteca,
+            "apto": apto,
         }
         if not datos:
             return base | {
@@ -333,7 +341,7 @@ class Motor:
                 "pendiente": 0, "archivos": 0, "estado": "sin", "conviene": False,
             }
         ahorrado = datos["total"] - datos["disco"]
-        potencial = datos["pendiente"] * datos["porcentaje"] / 100
+        potencial = datos["pendiente"] * datos["porcentaje"] / 100 if apto else 0
         estado = "si" if datos["comprimido"] else "parte" if ahorrado else "no"
         return base | {
             "tamano": datos["total"],
@@ -386,8 +394,9 @@ class Motor:
                 "total": len(juegos),
                 "activo": bool(self.analizando or self.por_analizar),
             }
+        guardados = self.datos.juegos()
         return progreso | {
-            "juegos": [self._ver_juego(juego) for juego in juegos],
+            "juegos": [self._ver_juego(j, guardados.get(self._clave(j))) for j in juegos],
             "analisis": analisis,
             "discos": self._discos(),
             "bibliotecas": self.rutas,

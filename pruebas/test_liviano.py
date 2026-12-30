@@ -62,6 +62,22 @@ class PruebaMotor(unittest.TestCase):
         self.assertEqual(juego["estado"], "si")
         self.assertGreater(juego["ahorrado"], 0)
 
+    def test_no_recomienda_un_juego_en_un_disco_sin_ntfs(self):
+        self.motor.analizar(self.motor.juegos["1"])
+        for formato, apto in (("NTFS", True), ("", True), ("exFAT", False)):
+            with self.subTest(formato=formato), \
+                    mock.patch.object(windows, "sistema_de_archivos", return_value=formato):
+                self.motor.buscar()
+                juego = self.motor.estado()["juegos"][0]
+                self.assertEqual(juego["apto"], apto)
+                self.assertEqual(juego["conviene"], apto)
+                self.assertEqual(juego["potencial"] > 0, apto)
+
+    def test_un_juego_nuevo_figura_sin_analizar(self):
+        self.assertEqual(self.motor.estado()["juegos"][0]["estado"], "sin")
+        self.motor.analizar(self.motor.juegos["1"])
+        self.assertEqual(self.motor.estado()["juegos"][0]["estado"], "no")
+
     def test_con_errores_no_queda_como_comprimido(self):
         real = windows.comprimir
 

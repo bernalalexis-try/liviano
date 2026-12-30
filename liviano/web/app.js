@@ -41,6 +41,9 @@ let marcados = new Set();
 let filtro = { texto: "", disco: "", estado: "", orden: "ahorro" };
 let reloj = 0;
 let conectado = true;
+let medida = null;
+let apretado = false;
+let pendiente = false;
 const sinTapa = new Set();
 
 const limpio = (texto) =>
@@ -53,16 +56,25 @@ const porcentaje = (parte, total) => {
   const valor = total ? (100 * parte) / total : 0;
   return `${numero(valor, valor > 0 && valor < 10 ? 1 : 0)}%`;
 };
+const duracion = (segundos) => {
+  const minutos = Math.max(1, Math.round(segundos / 60));
+  const horas = Math.floor(minutos / 60);
+  return [horas && `${horas} h`, minutos % 60 && `${minutos % 60} min`].filter(Boolean).join(" ");
+};
 const fecha = (segundos) =>
   new Date(segundos * 1000).toLocaleString("es-AR", {
     day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
   });
 const suma = (lista, campo) => lista.reduce((total, x) => total + x[campo], 0);
+// Para buscar: sin tildes, mayúsculas ni signos como ™.
+const simple = (texto) =>
+  texto.normalize("NFD").replace(/[\p{M}™®©]/gu, "").toLowerCase().trim();
 const icono = (nombre) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONOS[nombre]}</svg>`;
 
 const enCola = (juego) => progreso.cola.some((t) => t.id === juego.id);
 const buscar = (id) => estado.juegos.find((j) => j.id === id);
-const sePuedeComprimir = (juego) => !["si", "sin"].includes(juego.estado) && !enCola(juego);
+const sePuedeComprimir = (juego) =>
+  juego.apto && !["si", "sin"].includes(juego.estado) && !enCola(juego);
 const marcadosValidos = () =>
   estado.juegos.filter((j) => marcados.has(j.id) && sePuedeComprimir(j)).map((j) => j.id);
 const ahorro = (juego) => (juego.estado === "si" ? juego.ahorrado : juego.ahorrado + juego.potencial);
@@ -75,6 +87,7 @@ const porRecomprimir = () => cambiados().filter((j) => !enCola(j));
 function situacion(juego) {
   if (enCola(juego)) return "En la cola";
   if (juego.estado === "sin") return "Sin analizar";
+  if (!juego.apto) return "No compatible";
   if (juego.estado === "si") return "Comprimido";
   if (juego.estado === "parte") return "En parte";
   return juego.conviene ? "Conviene" : "No conviene";
@@ -127,17 +140,42 @@ function enCurso() {
   return `<div class="curso">${tapa(juego, "g")}<div><h2>${limpio(juego.nombre)}</h2><p class="s" id="detalle-curso"></p></div><div class="grande" id="numero-curso"></div></div><div class="pista"><div id="barra-curso"></div></div><div class="fila">${boton("pausar", progreso.pausa ? "Seguir" : "Pausar", "", tarea.cancelada)}${boton(`cancelar:${tarea.id}`, "Cancelar", "mal", tarea.cancelada)}</div>`;
 }
 
+function falta(tarea) {
+  // En pausa no se cuenta el tiempo: al seguir, se mide de nuevo.
+  if (progreso.pausa || tarea.cancelada || !tarea.cantidad) {
+    medida = null;
+    return "";
+  }
+  const ahora = performance.now();
+  const clave = `${tarea.tipo}:${tarea.id}`;
+  if (medida?.clave !== clave || tarea.hecho < medida.hecho) {
+    medida = { clave, hecho: tarea.hecho, desde: ahora };
+  }
+  const segundos = (ahora - medida.desde) / 1000;
+  const hecho = tarea.hecho - medida.hecho;
+  // Con muy poco hecho, el cálculo saltaría de un número a otro.
+  if (segundos < 10 || hecho < tarea.total / 50 || tarea.hecho >= tarea.total) return "";
+  return ` · faltan ~${duracion(((tarea.total - tarea.hecho) * segundos) / hecho)}`;
+}
+
 function pintarProgreso() {
   const tarea = progreso.cola[0];
-  if (!tarea || !$("barra-curso")) return;
+  if (!tarea) {
+    document.title = "Liviano";
+    return;
+  }
   const avance = tarea.total ? (100 * tarea.hecho) / tarea.total : 0;
   const accion = tarea.tipo === "comprimir" ? "Comprimiendo" : "Descomprimiendo";
+  const resto = falta(tarea);
+  // Con la ventana minimizada, el avance se ve en la barra de tareas.
+  document.title = `${Math.floor(avance)}% · ${progreso.pausa ? "En pausa" : accion} ${buscar(tarea.id).nombre}`;
+  if (!$("barra-curso")) return;
   const cuenta = tarea.cantidad
     ? `${numero(tarea.terminados, 0)} de ${numero(tarea.cantidad, 0)} archivos`
     : "revisando archivos";
   const texto = tarea.cancelada
     ? "Cancelando: falta terminar los archivos que ya empezaron"
-    : `${progreso.pausa ? "En pausa" : accion} · ${cuenta}`;
+    : `${progreso.pausa ? "En pausa" : accion} · ${cuenta}${resto}`;
   $("barra-curso").style.width = `${avance}%`;
   $("numero-curso").textContent = `${Math.floor(avance)}%`;
   $("detalle-curso").textContent = texto;
@@ -166,7 +204,7 @@ const PANTALLAS = {
     const discos = [...new Set(estado.juegos.map((j) => j.disco))].sort();
     // Si se desconectó el disco elegido, el filtro escondería todos los juegos.
     if (!discos.includes(filtro.disco)) filtro.disco = "";
-    const situaciones = ["Conviene", "No conviene", "En la cola", "En parte", "Comprimido"];
+    const situaciones = ["Conviene", "No conviene", "En la cola", "En parte", "Comprimido", "No compatible"];
     const cantidad = marcadosValidos().length;
     return `${cabecera("Biblioteca", "Tus juegos, ordenados por lo que más conviene comprimir", boton("analizar", "Volver a analizar", "", estado.analisis.activo) + boton("marcados", `Comprimir elegidos${cantidad ? ` (${cantidad})` : ""}`, "", !cantidad) + boton("recomendados", "Comprimir recomendados", "p", !recomendados().length))}${analisis()}<div class="nums">${dato("juego", estado.juegos.length, "juegos encontrados")}${dato("disco", tamano(suma(estado.juegos, "tamano") - suma(estado.juegos, "ahorrado")), "ocupan ahora")}${dato("apretar", tamano(suma(recomendados(), "potencial")), "para recuperar (estimado)")}</div><div class="fila filtros"><input type="search" data-filtro="texto" placeholder="Buscar un juego" aria-label="Buscar un juego" value="${limpio(filtro.texto)}"><select data-filtro="disco" aria-label="Disco">${opciones([["", "Todos los discos"], ...discos.map((d) => [d, d])], filtro.disco)}</select><select data-filtro="estado" aria-label="Estado">${opciones([["", "Todos los estados"], ...situaciones.map((s) => [s, s])], filtro.estado)}</select><select data-filtro="orden" aria-label="Orden">${opciones([["ahorro", "Mayor ahorro"], ["tamano", "Más pesados"], ["nombre", "Nombre"]], filtro.orden)}</select></div><div class="bib"><div class="t tabla"><table><thead><tr><th><span class="op">Elegir</span></th><th>Juego</th><th class="op">Disco</th><th class="num">Tamaño</th><th class="num">Ahorro</th><th class="op">Estado</th><th></th></tr></thead><tbody id="filas"></tbody></table></div><aside class="t" id="detalle"></aside></div>`;
   },
@@ -227,7 +265,7 @@ const PANTALLAS = {
   },
 
   ayuda: () =>
-    `${cabecera("Cómo funciona", "Lo básico en un minuto")}<div class="t texto"><h2>¿Qué hace?</h2><p>Usa la compresión que ya trae Windows. Los archivos quedan en la misma carpeta y con el mismo nombre, pero ocupan menos.</p><h2>¿Tengo que descomprimir para jugar?</h2><p>No. Windows descomprime en la memoria solo la parte que el juego pide.</p><h2>¿Por qué algunos juegos no convienen?</h2><p>Porque sus archivos ya vienen comprimidos. Si el ahorro estimado es menor al 10%, no los recomendamos.</p><h2>¿Qué pasa si cierro la ventana?</h2><p>Si hay juegos en la cola, Liviano sigue hasta terminarlos. Si volvés a abrirlo, vas a ver el avance.</p><h2>¿Se puede volver atrás?</h2><p>Sí, en Descomprimir. Necesitás tener libre el espacio que habías recuperado y un poco más, porque Windows copia cada archivo antes de reemplazarlo.</p></div>`,
+    `${cabecera("Cómo funciona", "Lo básico en un minuto")}<div class="t texto"><h2>¿Qué hace?</h2><p>Usa la compresión que ya trae Windows. Los archivos quedan en la misma carpeta y con el mismo nombre, pero ocupan menos.</p><h2>¿Tengo que descomprimir para jugar?</h2><p>No. Windows descomprime en la memoria solo la parte que el juego pide.</p><h2>¿Por qué algunos juegos no convienen?</h2><p>Porque sus archivos ya vienen comprimidos. Si el ahorro estimado es menor al 10%, no los recomendamos.</p><h2>¿Qué pasa si cierro la ventana?</h2><p>Si hay juegos en la cola, Liviano sigue hasta terminarlos. Si volvés a abrirlo, vas a ver el avance. Si está en pausa, se cierra y la cola se vacía: el juego que quedó por la mitad funciona igual y lo podés terminar después.</p><h2>¿Y si el juego se actualiza?</h2><p>Los archivos nuevos vuelven a ocupar lo normal. Los encontrás en Actualizaciones para comprimirlos de nuevo.</p><h2>¿Se puede volver atrás?</h2><p>Sí, en Descomprimir. Necesitás tener libre el espacio que habías recuperado y un poco más, porque Windows copia cada archivo antes de reemplazarlo.</p></div>`,
 
   ajustes() {
     const temas = [["oscuro", "Oscuro"], ["claro", "Claro"], ["negro", "Negro puro"]];
@@ -243,8 +281,9 @@ function pintarFilas() {
     tamano: (a, b) => b.tamano - a.tamano,
     nombre: (a, b) => a.nombre.localeCompare(b.nombre),
   };
+  const texto = simple(filtro.texto);
   const lista = estado.juegos
-    .filter((j) => j.nombre.toLowerCase().includes(filtro.texto.toLowerCase()))
+    .filter((j) => simple(j.nombre).includes(texto))
     .filter((j) => !filtro.disco || j.disco === filtro.disco)
     .filter((j) => !filtro.estado || situacion(j) === filtro.estado)
     .sort(ordenes[filtro.orden]);
@@ -274,16 +313,25 @@ function pintarDetalle() {
     return;
   }
   const hecho = juego.estado === "si";
-  const minutos = Math.max(1, Math.round(juego.pendiente / estado.velocidad / 60));
   const botones = [];
   if (!hecho) {
-    botones.push(boton(`comprimir:${juego.id}`, `${icono("apretar")}${juego.estado === "parte" ? "Seguir comprimiendo" : "Comprimir"}`, juego.conviene ? "p" : "", enCola(juego)));
+    botones.push(boton(`comprimir:${juego.id}`, `${icono("apretar")}${juego.estado === "parte" ? "Seguir comprimiendo" : "Comprimir"}`, juego.conviene ? "p" : "", !sePuedeComprimir(juego)));
   }
   if (juego.ahorrado) botones.push(boton(`descomprimir:${juego.id}`, "Descomprimir", "", enCola(juego)));
-  panel.innerHTML = `<div class="nombre">${tapa(juego)}<h2>${limpio(juego.nombre)}</h2></div>${aro(juego)}<dl><dt>Original</dt><dd>${tamano(juego.tamano)}</dd><dt>Ahora</dt><dd>${tamano(juego.tamano - juego.ahorrado)}</dd>${hecho ? "" : `<dt>Quedaría en</dt><dd>~${tamano(juego.tamano - ahorro(juego))}</dd><dt>Tardaría</dt><dd>~${numero(minutos, 0)} min</dd>`}<dt>Archivos</dt><dd>${numero(juego.archivos, 0)}</dd><dt>Estado</dt><dd>${situacion(juego)}</dd></dl><div class="fila">${botones.join("")}</div>${juego.estado === "no" && !juego.conviene ? '<p class="s pie">Ganarías muy poco: sus archivos ya vienen comprimidos.</p>' : ""}`;
+  const nota = !juego.apto
+    ? '<p class="s pie">El disco no usa NTFS, el formato que necesita la compresión de Windows.</p>'
+    : juego.estado === "no" && !juego.conviene
+      ? '<p class="s pie">Ganarías muy poco: sus archivos ya vienen comprimidos.</p>'
+      : "";
+  panel.innerHTML = `<div class="nombre">${tapa(juego)}<h2>${limpio(juego.nombre)}</h2></div>${aro(juego)}<dl><dt>Original</dt><dd>${tamano(juego.tamano)}</dd><dt>Ahora</dt><dd>${tamano(juego.tamano - juego.ahorrado)}</dd>${hecho || !juego.apto ? "" : `<dt>Quedaría en</dt><dd>~${tamano(juego.tamano - ahorro(juego))}</dd><dt>Tardaría</dt><dd>~${duracion(juego.pendiente / estado.velocidad)}</dd>`}<dt>Archivos</dt><dd>${numero(juego.archivos, 0)}</dd><dt>Estado</dt><dd>${situacion(juego)}</dd></dl><div class="fila">${botones.join("")}</div>${nota}`;
 }
 
+// Redibujar en medio de un clic o con una lista abierta haría perder lo que se estaba eligiendo.
+const usando = () =>
+  apretado || (CSS.supports("selector(select:open)") && document.querySelector("select:open"));
+
 function pintar() {
+  pendiente = false;
   document.documentElement.dataset.tema = estado.tema;
   const cuentas = { cola: progreso.cola.length, actualizaciones: cambiados().length };
   const activo = document.activeElement?.dataset;
@@ -306,12 +354,12 @@ function pintar() {
   }
 }
 
-function avisar(texto) {
+function avisar(texto, fijo = false) {
   const aviso = $("aviso");
   aviso.textContent = texto;
   aviso.classList.add("ve");
   clearTimeout(reloj);
-  reloj = setTimeout(() => aviso.classList.remove("ve"), 3500);
+  if (!fijo) reloj = setTimeout(() => aviso.classList.remove("ve"), 3500);
 }
 
 function preguntar(titulo, texto, aceptar) {
@@ -348,7 +396,8 @@ async function actualizar() {
   if (!primera && ultimo && ultimo.id > anterior && !ultimo.evento.startsWith("Análisis")) {
     avisar(`${ultimo.evento}. ${ultimo.detalle}`);
   }
-  pintar();
+  if (usando()) pendiente = true;
+  else pintar();
 }
 
 async function seguir() {
@@ -360,13 +409,19 @@ async function seguir() {
       if (nuevo.version !== progreso.version) await actualizar();
       else {
         progreso = nuevo;
-        pintarProgreso();
+        if (pendiente && !usando()) pintar();
+        else pintarProgreso();
       }
     }
+    if (!conectado) $("aviso").classList.remove("ve");
     conectado = true;
   } catch {
-    if (conectado) avisar("Liviano se cerró. Volvé a abrirlo para seguir.");
     conectado = false;
+    document.title = "Liviano";
+    // Queda a la vista: si no, la ventana parece andar con el último avance congelado.
+    if (!$("aviso").classList.contains("ve")) {
+      avisar("Liviano se cerró. Volvé a abrirlo para seguir.", true);
+    }
   }
   setTimeout(seguir, 600);
 }
@@ -396,14 +451,22 @@ const ACCIONES = {
   },
   async descomprimir(id) {
     const juego = buscar(id);
-    const texto = `Va a volver a ocupar ${tamano(juego.ahorrado)} más. El juego no se borra.`;
-    if (!(await preguntar(`¿Descomprimir ${juego.nombre}?`, texto, "Descomprimir"))) return;
+    const disco = estado.discos.find((d) => d.disco === juego.disco);
+    // El motor pide el mismo GB de margen, además de la copia del archivo más grande.
+    const necesario = juego.ahorrado + GB;
+    if (disco && disco.libre < necesario) {
+      const texto = `Hacen falta unos ${tamano(necesario)} libres en ${disco.disco} y hay ${tamano(disco.libre)}. Si no alcanza, el juego queda como está.`;
+      if (!(await preguntar("Falta espacio para descomprimir", texto, "Intentar igual"))) return;
+    } else {
+      const texto = `Va a volver a ocupar ${tamano(juego.ahorrado)} más. El juego no se borra.`;
+      if (!(await preguntar(`¿Descomprimir ${juego.nombre}?`, texto, "Descomprimir"))) return;
+    }
     await mandar("descomprimir", { ids: [id] });
   },
   async recomendados() {
     const lista = recomendados();
     const titulo = `¿Comprimir ${lista.length} ${lista.length > 1 ? "juegos" : "juego"}?`;
-    const texto = `Vas a recuperar unos ${tamano(suma(lista, "potencial"))}. Cerrá esos juegos antes de empezar. Podés volver atrás cuando quieras.`;
+    const texto = `Vas a recuperar unos ${tamano(suma(lista, "potencial"))} en ~${duracion(suma(lista, "pendiente") / estado.velocidad)}. Cerrá esos juegos antes de empezar. Podés volver atrás cuando quieras.`;
     if (!(await preguntar(titulo, texto, "Comprimir"))) return;
     await comprimir(lista.map((j) => j.id));
     vista = "cola";
@@ -437,6 +500,13 @@ document.addEventListener("click", async (evento) => {
     avisar("No se pudo completar. Fijate si Liviano sigue abierto.");
   }
 });
+
+for (const tipo of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) {
+  document.addEventListener(tipo, (evento) => {
+    // En una lista, el navegador puede no avisar cuándo se suelta el botón: para eso está :open.
+    apretado = evento.buttons > 0 && !evento.target.matches?.("select");
+  });
+}
 
 document.addEventListener("input", (evento) => {
   const { marca, filtro: campo } = evento.target.dataset;
